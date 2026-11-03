@@ -41,7 +41,8 @@ class WPCargo_Scripts{
 			'pageURL' 			=> $page_url,
 			'date_format' 		=> $wpcargo->date_format,
 			'time_format' 		=> $wpcargo->time_format,
-			'datetime_format' 	=> $wpcargo->datetime_format
+			'datetime_format' 	=> $wpcargo->datetime_format,
+			'nonce'           => wp_create_nonce( 'wpcargo_view_shipment' )
 		);
 
 		wp_register_script( 'wpcargo-js', WPCARGO_PLUGIN_URL.'assets/js/wpcargo.js', array( 'jquery' ), WPCARGO_VERSION, false );

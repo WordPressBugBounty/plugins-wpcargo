@@ -11,6 +11,7 @@ jQuery(document).ready(function($){
             data:{
                 action:'view_shipment_details',    
                 shipmentID:shipmentID,
+                security: wpcargoAJAXHandler.nonce
             },
             url : AJAXURL,
             beforeSend:function(){
