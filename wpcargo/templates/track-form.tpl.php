@@ -1,7 +1,7 @@
 <?php if(!defined('ABSPATH')) { exit; } ?>
 <?php
 $shipment_number 	= wpcargo_can_track_shipment() ;
-$result_page_id 	= (int)sanitize_text_field($atts['id']);
+$result_page_id 	= isset( $atts['id'] ) ? absint( $atts['id'] ) : 0;
 $get_action 		= !empty($result_page_id) ? get_page_link($result_page_id) : '';
 ?>
 <style type="text/css">
@@ -59,7 +59,7 @@ $get_action 		= !empty($result_page_id) ? get_page_link($result_page_id) : '';
 	}
 </style>
 <div class="wpcargo-track wpcargo">
-	<form method="post" name="wpcargo-track-form" action="<?php echo esc_html( $get_action ); ?>">
+	<form method="post" name="wpcargo-track-form" action="<?php echo esc_url( $get_action ); ?>">
 		<?php wp_nonce_field( 'wpcargo_track_shipment_action', 'track_shipment_nonce' ); ?>
 		<table id="wpcargo-track-table" class="track_form_table">
 			<tr class="track_form_tr">

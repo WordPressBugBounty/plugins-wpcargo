@@ -27,9 +27,21 @@ class WPCargo_Print_Admin{
 			array( $this, 'wpcargo_print_label_page_callback' )
 		);
 	}
+	/**
+	 * Only allow printing a real shipment that the current user may edit.
+	 * (Before, any user with "edit_posts" could print any shipment by changing ?id=.)
+	 */
+	protected function can_print( $shipment_id ) {
+		return $shipment_id
+			&& 'wpcargo_shipment' === get_post_type( $shipment_id )
+			&& current_user_can( 'edit_post', $shipment_id );
+	}
 	public function wpcargo_print_submenu_page_callback( ) {
 		global $wpdb, $WPCCF_Fields, $wpcargo, $wpcargo_print_admin;
-		$shipment_id 			= isset($_GET['id']) ? (int)sanitize_text_field($_GET['id']) : '';
+		$shipment_id 			= isset($_GET['id']) ? absint($_GET['id']) : 0;
+		if ( ! $this->can_print( $shipment_id ) ) {
+			wp_die( esc_html__( 'You are not allowed to print this shipment.', 'wpcargo' ), 403 );
+		}
 		$mp_settings            = get_option('wpc_mp_settings');
 		$setting_options        = get_option('wpcargo_option_settings');
 		$packages               = maybe_unserialize( get_post_meta( $shipment_id,'wpc-multiple-package', TRUE) );
@@ -41,9 +53,9 @@ class WPCargo_Print_Admin{
 			$siteInfo = get_option('wpcargo_label_header');
 		}else{
 			$siteInfo  = $logo;
-			$siteInfo .= '<h2 style="margin:0;padding:0;">'.get_bloginfo('name').'</h2>';
-			$siteInfo .= '<p style="margin:0;padding:0;font-size: 14px;">'.get_bloginfo('description').'</p>';
-			$siteInfo .= '<p style="margin:0;padding:0;font-size: 8px;">'.get_bloginfo('wpurl').'</p>';
+			$siteInfo .= '<h2 style="margin:0;padding:0;">'.esc_html( get_bloginfo('name') ).'</h2>';
+			$siteInfo .= '<p style="margin:0;padding:0;font-size: 14px;">'.esc_html( get_bloginfo('description') ).'</p>';
+			$siteInfo .= '<p style="margin:0;padding:0;font-size: 8px;">'.esc_html( get_bloginfo('wpurl') ).'</p>';
 		}
 		$shipmentDetails 	= array(
 			'shipmentID'	=> $shipment_id,
@@ -83,9 +95,9 @@ class WPCargo_Print_Admin{
 	public function wpcargo_print_label_page_callback(){
 		global $wpcargo;
 		if( isset( $_GET['id'] ) ){
-			$shipmentID = (int)sanitize_text_field($_GET['id']);
-			if( get_post_type( $shipmentID ) != 'wpcargo_shipment' && get_post_status( $shipmentID ) != 'publish' ){
-				return false;
+			$shipmentID = absint($_GET['id']);
+			if ( ! $this->can_print( $shipmentID ) ) {
+				wp_die( esc_html__( 'You are not allowed to print this shipment.', 'wpcargo' ), 403 );
 			}
 			$barcode			= $wpcargo->barcode_url( $shipmentID );
 			$mp_settings 		= get_option('wpc_mp_settings');
@@ -103,9 +115,9 @@ class WPCargo_Print_Admin{
 				$siteInfo = get_option('wpcargo_label_header');
 			}else{
 				$siteInfo  = $logo;
-				$siteInfo .= '<h2 style="margin:0;padding:0;">'.get_bloginfo('name').'</h2>';
-				$siteInfo .= '<p style="margin:0;padding:0;font-size: 14px;">'.get_bloginfo('description').'</p>';
-				$siteInfo .= '<p style="margin:0;padding:0;font-size: 10px;">'.get_bloginfo('wpurl').'</p>';
+				$siteInfo .= '<h2 style="margin:0;padding:0;">'.esc_html( get_bloginfo('name') ).'</h2>';
+				$siteInfo .= '<p style="margin:0;padding:0;font-size: 14px;">'.esc_html( get_bloginfo('description') ).'</p>';
+				$siteInfo .= '<p style="margin:0;padding:0;font-size: 10px;">'.esc_html( get_bloginfo('wpurl') ).'</p>';
 			}
 			$shipmentDetails 	= array(
 				'shipmentID'	=> $shipmentID,
@@ -145,7 +157,7 @@ class WPCargo_Print_Admin{
 								@import url('<?php echo esc_url( $print_fonts[$ffamily]['url'] ); ?>');
 								#print-label *{
 									font-family: <?php echo esc_html( $print_fonts[$ffamily]['fontfamily'] ); ?> !important;
-									font-size: <?php echo esc_html( $fsize ); ?>px;
+									font-size: <?php echo absint( $fsize ); ?>px;
 								} 
 							<?php endif; ?>							
 							div.copy-section {
@@ -175,7 +187,7 @@ class WPCargo_Print_Admin{
 									@import url('<?php echo esc_url( $print_fonts[$ffamily]['url'] ); ?>');
 									*{
 										font-family: <?php echo esc_html( $print_fonts[$ffamily]['fontfamily'] ); ?> !important;
-										font-size: <?php echo esc_html( $fsize ); ?>px;
+										font-size: <?php echo absint( $fsize ); ?>px;
 									} 
 								<?php endif; ?>	
 							}

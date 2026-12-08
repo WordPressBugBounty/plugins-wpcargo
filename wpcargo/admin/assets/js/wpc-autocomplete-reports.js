@@ -23,7 +23,7 @@ jQuery(document).ready(function($) {
 	});
 	//** Shipment Title auto complete for the import
 	$( "input#search-shipper" ).autocomplete({
-		source: wpc_ie_ajaxscripthandler.ajax_url + "?action=search_shipper",
+		source: wpc_ie_ajaxscripthandler.ajax_url + "?action=search_shipper&security=" + encodeURIComponent( wpc_ie_ajaxscripthandler.nonce || '' ),
 		autoFocus: true,
 		dataType: 'json',
 		delay: 100,

@@ -8,7 +8,9 @@
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Domain Path: /languages
- * Version: 8.0.6
+ * Version: 8.0.8
+ * Requires at least: 6.0
+ * Requires PHP: 8.2
  */
 /*
 	WPCargo - Track and Trace Plugin
@@ -28,35 +30,37 @@
 	This is free software, and you are welcome to redistribute it
 	under certain conditions; type `show c' for details.
 */
-if (!defined('ABSPATH')) {
-	exit; // Exit if accessed directly
+if ( ! defined( 'ABSPATH' ) ) {
+	exit; // Exit if accessed directly.
 }
 
-//* Defined constant
-define('WPCARGO_TEXTDOMAIN', 'wpcargo');
-define('WPCARGO_VERSION', '8.0.6');
-define('WPCARGO_DB_VERSION', '2.0.0');
-define('WPCARGO_FILE_DIR', __FILE__);
-define('WPCARGO_PLUGIN_URL', plugin_dir_url(WPCARGO_FILE_DIR));
-define('WPCARGO_PLUGIN_PATH', plugin_dir_path(WPCARGO_FILE_DIR));
-//** Include files
-//** Admin
-require_once(WPCARGO_PLUGIN_PATH . 'admin/wpc-admin.php');
-require_once(WPCARGO_PLUGIN_PATH . 'admin/classes/class-database.php');
-require_once(WPCARGO_PLUGIN_PATH . 'admin/classes/class-wpcargo.php');
+// Guard against the plugin being loaded twice (e.g. a duplicate copy in another folder).
+if ( defined( 'WPCARGO_VERSION' ) ) {
+	return;
+}
+
+//* Defined constants
+define( 'WPCARGO_TEXTDOMAIN', 'wpcargo' );
+define( 'WPCARGO_VERSION', '8.0.8' );
+define( 'WPCARGO_DB_VERSION', '2.0.0' );
+define( 'WPCARGO_FILE_DIR', __FILE__ );
+define( 'WPCARGO_PLUGIN_URL', plugin_dir_url( WPCARGO_FILE_DIR ) );
+define( 'WPCARGO_PLUGIN_PATH', plugin_dir_path( WPCARGO_FILE_DIR ) );
+
+//** Admin (also holds shared helpers used on the front end)
+require_once WPCARGO_PLUGIN_PATH . 'admin/wpc-admin.php';
+require_once WPCARGO_PLUGIN_PATH . 'admin/classes/class-database.php';
 
 //** Frontend
-require_once(WPCARGO_PLUGIN_PATH . '/includes/packages.php');
-require_once(WPCARGO_PLUGIN_PATH . '/classes/class-wpc-scripts.php');
-require_once(WPCARGO_PLUGIN_PATH . '/classes/class-wpc-shortcode.php');
-require_once(WPCARGO_PLUGIN_PATH . '/classes/class-wpc-print.php');
+require_once WPCARGO_PLUGIN_PATH . 'includes/packages.php';
+require_once WPCARGO_PLUGIN_PATH . 'classes/class-wpc-scripts.php';
+require_once WPCARGO_PLUGIN_PATH . 'classes/class-wpc-shortcode.php';
+require_once WPCARGO_PLUGIN_PATH . 'classes/class-wpc-print.php';
 
-//** Load text Domain
-add_action('init', array('WPC_Admin', 'wpcargo_load_textdomain'), 30);
-// Database Set up
-//** Run when plugin installation
-//** Add user role
-register_activation_hook(WPCARGO_FILE_DIR, array('WPC_Admin', 'add_user_role'));
-register_deactivation_hook(WPCARGO_FILE_DIR, array('WPC_Admin', 'remove_user_role'));
-//** Create track page
-register_activation_hook(WPCARGO_FILE_DIR, array('WPC_Admin', 'add_wpc_custom_pages'));
+//** Load text domain
+add_action( 'init', array( 'WPC_Admin', 'wpcargo_load_textdomain' ), 30 );
+
+//** Activation / deactivation
+register_activation_hook( WPCARGO_FILE_DIR, array( 'WPC_Admin', 'add_user_role' ) );
+register_deactivation_hook( WPCARGO_FILE_DIR, array( 'WPC_Admin', 'remove_user_role' ) );
+register_activation_hook( WPCARGO_FILE_DIR, array( 'WPC_Admin', 'add_wpc_custom_pages' ) );

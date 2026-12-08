@@ -16,7 +16,7 @@ function wpcargo_fields_option_settings_group_callback( $options ){
 function wpcargo_plugins_loaded_hook_callback(){
     add_action( 'wpcargo_fields_option_settings_group', 'wpcargo_fields_option_settings_group_callback', 10, 1 );
     add_action( 'wpcargo_email_footer_divider', 'wpcargo_email_footer_divider_callback' );
-    if( get_option('shmap_active') && !empty( trim( get_option('shmap_api')  ) ) ){
+    if( get_option('shmap_active') && !empty( trim( (string) get_option('shmap_api')  ) ) ){
         add_action('before_wpcargo_shipment_history', 'wpcargo_shipment_history_map_callback', 10, 1 );
         // Apply the map autocomplete in other addons
         add_action('wpcsr_create_order_after_form_wrapper', 'wpcargo_shipment_history_map_callback', 10, 1);
@@ -80,33 +80,33 @@ function wpcargo_activation_setup_settings(){
 		'wpcargo_email_agent'				=> false,
 		'wpcargo_email_client'				=> false,
 	);
-	if( !empty( get_option( 'wpcargo_option_settings' )  ) ){
+	if( is_array( get_option( 'wpcargo_option_settings' ) ) && !empty( get_option( 'wpcargo_option_settings' ) ) ){
 		$gen_settings 		= get_option( 'wpcargo_option_settings' );
 		$barcode_checkbox 	= array_key_exists('settings_barcode_checkbox', $gen_settings ) ? 1 : false;
 		$prefix_action 		= array_key_exists('wpcargo_title_prefix_action', $gen_settings ) ? 'on' : false;
 		$display_history 	= array_key_exists('wpcargo_invoice_display_history', $gen_settings ) ? 'on' : false;
-		$email_employee 	= array_key_exists('wpcargo_email_employee', $gen_settings ) ? 'on' : false;
-		$email_agent		= array_key_exists('wpcargo_email_agent', $gen_settings ) ? 'on' : false;
-		$email_client		= array_key_exists('wpcargo_email_client', $gen_settings ) ? 'on' : false;
+		$defaults 			= $general_settings;
 		$general_settings 	= array(
-			'settings_shipment_type' 			=> $gen_settings['settings_shipment_type'],
-			'settings_shipment_wpcargo_mode' 	=> $gen_settings['settings_shipment_wpcargo_mode'],
-			'settings_shipment_status' 			=> $gen_settings['settings_shipment_status'],
-			'settings_shipment_country' 		=> $gen_settings['settings_shipment_country'],
-			'settings_shipment_wpcargo_carrier' => $gen_settings['settings_shipment_wpcargo_carrier'],
-			'settings_shipment_wpcargo_payment_mode' => $gen_settings['settings_shipment_wpcargo_payment_mode'],
-			'settings_shipment_ship_logo' 		=> $gen_settings['settings_shipment_ship_logo'],
+			'settings_shipment_type' 			=> ( $gen_settings['settings_shipment_type'] ?? $defaults['settings_shipment_type'] ),
+			'settings_shipment_wpcargo_mode' 	=> ( $gen_settings['settings_shipment_wpcargo_mode'] ?? $defaults['settings_shipment_wpcargo_mode'] ),
+			'settings_shipment_status' 			=> ( $gen_settings['settings_shipment_status'] ?? $defaults['settings_shipment_status'] ),
+			'settings_shipment_country' 		=> ( $gen_settings['settings_shipment_country'] ?? $defaults['settings_shipment_country'] ),
+			'settings_shipment_wpcargo_carrier' => ( $gen_settings['settings_shipment_wpcargo_carrier'] ?? $defaults['settings_shipment_wpcargo_carrier'] ),
+			'settings_shipment_wpcargo_payment_mode' => ( $gen_settings['settings_shipment_wpcargo_payment_mode'] ?? $defaults['settings_shipment_wpcargo_payment_mode'] ),
+			'settings_shipment_ship_logo' 		=> ( $gen_settings['settings_shipment_ship_logo'] ?? $defaults['settings_shipment_ship_logo'] ),
 			'settings_barcode_checkbox'			=>  $barcode_checkbox,
 			'wpcargo_title_prefix_action'		=> $prefix_action,
-			'wpcargo_title_prefix'				=> $gen_settings['wpcargo_title_prefix'],
-			'wpcargo_base_color'				=> $gen_settings['wpcargo_base_color'],
-			'wpcargo_tax'						=> $gen_settings['wpcargo_tax'],
+			'wpcargo_title_prefix'				=> ( $gen_settings['wpcargo_title_prefix'] ?? $defaults['wpcargo_title_prefix'] ),
+			'wpcargo_base_color'				=> ( $gen_settings['wpcargo_base_color'] ?? $defaults['wpcargo_base_color'] ),
+			'wpcargo_tax'						=> ( $gen_settings['wpcargo_tax'] ?? $defaults['wpcargo_tax'] ),
 			'wpcargo_invoice_display_history'	=> $display_history,
-			'wpcargo_edit_history_role'			=> $gen_settings['wpcargo_edit_history_role'],
-			'wpcargo_email_employee'			=> $gen_settings['wpcargo_email_employee'],
-			'wpcargo_email_agent'				=> $gen_settings['wpcargo_email_agent'],
-			'wpcargo_email_client'				=> $gen_settings['wpcargo_email_client'],
+			'wpcargo_edit_history_role'			=> ( $gen_settings['wpcargo_edit_history_role'] ?? $defaults['wpcargo_edit_history_role'] ),
+			'wpcargo_email_employee'			=> ( $gen_settings['wpcargo_email_employee'] ?? $defaults['wpcargo_email_employee'] ),
+			'wpcargo_email_agent'				=> ( $gen_settings['wpcargo_email_agent'] ?? $defaults['wpcargo_email_agent'] ),
+			'wpcargo_email_client'				=> ( $gen_settings['wpcargo_email_client'] ?? $defaults['wpcargo_email_client'] ),
 		);
+		// Keep any other keys (e.g. saved by add-ons) instead of silently dropping them on re-activation.
+		$general_settings = array_merge( $gen_settings, $general_settings );
 	}
 	update_option( 'wpcargo_option_settings', $general_settings );
 	
@@ -121,8 +121,8 @@ function wpcargo_activation_setup_settings(){
 		'wpcargo_mail_message' 	=>'',
 		'wpcargo_mail_footer'	=> ''
 	);
-	if( !empty( get_option( 'wpcargo_mail_settings' ) ) ){
-		$c_mail_settings 	= get_option( 'wpcargo_mail_settings' );
+	if( is_array( get_option( 'wpcargo_mail_settings' ) ) && !empty( get_option( 'wpcargo_mail_settings' ) ) ){
+		$c_mail_settings 	= wp_parse_args( get_option( 'wpcargo_mail_settings' ), array_diff_key( $client_mail_settings, array( 'wpcargo_active_mail' => 1 ) ) );
 		$c_active_mail 		= array_key_exists( 'wpcargo_active_mail', $c_mail_settings ) ? $c_mail_settings['wpcargo_active_mail'] : false;
 		$client_mail_settings = array(
 			'wpcargo_active_mail'	=> $c_active_mail,
@@ -192,7 +192,7 @@ function wpcargo_track_shipment_history_details_tbl_responsive(){
             */
             <?php $counter = 1; ?>
             <?php foreach ( wpcargo_history_fields() as  $value): ?>
-                #wpcargo-history-section table#shipment-history td:nth-of-type(<?php echo esc_html($counter); ?>):before { content: "<?php echo esc_html( $value['label'] ); ?>"; }
+                #wpcargo-history-section table#shipment-history td:nth-of-type(<?php echo (int) $counter; ?>):before { content: "<?php echo esc_html( wpcargo_css_string( $value['label'] ) ); ?>"; }
             <?php $counter++; endforeach; ?>
         }
     </style>
@@ -212,7 +212,7 @@ function wpcargo_track_shipment_history_details( $shipment ) {
         }
     }
     $shmap_active 	= get_option('shmap_active');
-    $shmap_api      = trim( get_option('shmap_api') );
+    $shmap_api      = trim( (string) get_option('shmap_api') );
 	if( $shmap_active && !empty( $shmap_api ) ){
 		?>
         <div id="shmap-wrapper" style="margin: 12px 0;">
@@ -281,55 +281,53 @@ add_action( 'quick_edit_custom_box', 'wpcargo_bulk_update_registered_shipper_cus
 add_action( 'bulk_edit_custom_box', 'wpcargo_bulk_update_registered_shipper_custom_box', 10, 2 );
 function wpcargo_bulk_update_registered_shipper_custom_box( $column_name,  $screen_post_type ){
     global $wpcargo;
-    $shmap_active   = get_option('shmap_active');
-    if( $screen_post_type == 'wpcargo_shipment'  ){
-        wp_nonce_field( 'reg_shipper_bulk_update_action', 'reg_shipper_bulk_update_nonce' );
-        $user_args = array(
-            'meta_key' => 'first_name',
-            'orderby'  => 'meta_value',
-         );
-        $all_users = get_users( $user_args );
-        if( $column_name == 'registered_shipper' ){
-            ?>
-            <fieldset class="inline-edit-col-right">
-                <div class="inline-edit-col">
-                    <div class="inline-edit-group wp-clearfix">
-                        <label class="inline-edit-registered_shipper">
-                            <span class="title"><?php esc_html_e( 'Registered Shipper', 'wpcargo' ); ?></span>
-                            <select name="registered_shipper">
-                                <option value=""><?php esc_html_e( '— No Change —', 'wpcargo' ); ?></option>
-                                <?php
-                                foreach($all_users as $user){
-                                    $user_fullname = apply_filters( 'wpcargo_registered_shipper_option_label', $wpcargo->user_fullname( $user->ID ), $user->ID );
-                                    echo '<option value="'. (int)esc_html($user->ID).'" >'. esc_html( $user_fullname ).'</option>';
-                                }
-                                ?>
-                            </select>
-                        </label>
-                    </div>
-                </div>
-            </fieldset>
-            <?php
-        }
+    if( $screen_post_type != 'wpcargo_shipment' || $column_name != 'registered_shipper' ){
+        return;
     }
+    wp_nonce_field( 'reg_shipper_bulk_update_action', 'reg_shipper_bulk_update_nonce' );
+    $all_users = get_users( array(
+        'meta_key' => 'first_name',
+        'orderby'  => 'meta_value',
+    ) );
+    ?>
+    <fieldset class="inline-edit-col-right">
+        <div class="inline-edit-col">
+            <div class="inline-edit-group wp-clearfix">
+                <label class="inline-edit-registered_shipper">
+                    <span class="title"><?php esc_html_e( 'Registered Shipper', 'wpcargo' ); ?></span>
+                    <select name="registered_shipper">
+                        <option value=""><?php esc_html_e( '— No Change —', 'wpcargo' ); ?></option>
+                        <?php
+                        foreach($all_users as $user){
+                            $user_fullname = apply_filters( 'wpcargo_registered_shipper_option_label', $wpcargo->user_fullname( $user->ID ), $user->ID );
+                            echo '<option value="'. (int) $user->ID .'" >'. esc_html( $user_fullname ).'</option>';
+                        }
+                        ?>
+                    </select>
+                </label>
+            </div>
+        </div>
+    </fieldset>
+    <?php
 }
 function wpcargo_shipment_registered_shipper_custom_box_bulk_save( $post_id ) {
-    global $wpcargo;
+    if ( 'wpcargo_shipment' !== get_post_type( $post_id ) || wp_is_post_revision( $post_id ) ) {
+        return;
+    }
     if ( !current_user_can( 'edit_post', $post_id ) ) {
         return;
     }
     if( !isset( $_POST["reg_shipper_bulk_update_nonce"] ) ){
         return;
     }
-    if ( !wp_verify_nonce( $_POST["reg_shipper_bulk_update_nonce"], 'reg_shipper_bulk_update_action' ) ){
+    if ( !wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST["reg_shipper_bulk_update_nonce"] ) ), 'reg_shipper_bulk_update_action' ) ){
         return;
     }
-    $current_user = wp_get_current_user();
     if ( isset( $_POST['registered_shipper'] ) && $_POST['registered_shipper'] != '' ) {
-        update_post_meta( $post_id, 'registered_shipper', (int)sanitize_text_field($_POST['registered_shipper']) );
+        update_post_meta( $post_id, 'registered_shipper', absint( $_POST['registered_shipper'] ) );
     }
 }
-add_action( 'save_post', 'wpcargo_shipment_registered_shipper_custom_box_bulk_save' );
+add_action( 'save_post_wpcargo_shipment', 'wpcargo_shipment_registered_shipper_custom_box_bulk_save' );
 // Run this hook when plugin is deactivated
 function wpcargo_detect_plugin_deactivation(  $plugin, $network_activation ) {
     if( 'wpcargo-client-accounts-addons/wpcargo-client-accounts.php' == $plugin  ){
@@ -341,36 +339,58 @@ function wpcargo_detect_plugin_deactivation(  $plugin, $network_activation ) {
 add_action( 'deactivated_plugin', 'wpcargo_detect_plugin_deactivation', 10, 2 );
 // Shipment History Map
 function wpcargo_shipment_history_map_callback( $shipment_id ){
-	global $post, $wpcargo;
-    $shmap_api          = get_option('shmap_api');
-    if(!empty($shmap_api)){
-    $shmap_longitude    = !empty(get_option('shmap_longitude') ) ? get_option('shmap_longitude') : -87.65;
-    $shmap_latitude     = !empty(get_option('shmap_latitude') )  ? get_option('shmap_latitude') : 41.85;
-    $shmap_country_restrict      = get_option('shmap_country_restrict');
-    $shmap_active       = get_option('shmap_active');
-    $shmap_type         = get_option('shmap_type') ? get_option('shmap_type') : 'terrain' ;
-    $shmap_zoom         = get_option('shmap_zoom') ? get_option('shmap_zoom') : 15 ;
-    $maplabels          = apply_filters('wpcargo_map_labels', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890' );
-    $history            = wpcargo_history_order( $wpcargo->history( $shipment_id ) );
-    $shipment_addresses = array();
-    $shipment_info      = array();
-    if( !empty( $history ) ){
-        foreach ( $history as $value ) {
-            if( empty( $value['location'] ) ){
-                continue;
-            }
-            $shipment_addresses[]   = $value['location'];
-            $shipment_info[]        = $value;
-        }
+	global $wpcargo;
+    $shmap_api          = trim( (string) get_option('shmap_api') );
+    if( empty( $shmap_api ) ){
+        return;
     }
-    $addressLocations   = array_reverse( $shipment_addresses );
-    $shipment_info      = array_reverse( $shipment_info );
-
+    $shmap_longitude        = is_numeric( get_option('shmap_longitude') ) ? (float) get_option('shmap_longitude') : -87.65;
+    $shmap_latitude         = is_numeric( get_option('shmap_latitude') )  ? (float) get_option('shmap_latitude') : 41.85;
+    $shmap_country_restrict = preg_replace( '/[^A-Za-z,]/', '', (string) get_option('shmap_country_restrict') );
+    $shmap_type             = in_array( get_option('shmap_type'), array( 'roadmap', 'satellite', 'hybrid', 'terrain' ), true ) ? get_option('shmap_type') : 'terrain';
+    $shmap_zoom             = absint( get_option('shmap_zoom') ) ? absint( get_option('shmap_zoom') ) : 15;
+    $label_color            = sanitize_hex_color( (string) get_option('shmap_label_color') );
+    $label_size             = absint( get_option('shmap_label_size') );
+    $maplabels              = apply_filters('wpcargo_map_labels', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890' );
+    $history                = $shipment_id ? wpcargo_history_order( $wpcargo->history( $shipment_id ) ) : array();
+    $shipment_addresses     = array();
+    $shipment_info          = array();
+    foreach ( $history as $value ) {
+        if( empty( $value['location'] ) ){
+            continue;
+        }
+        $shipment_addresses[]   = (string) $value['location'];
+        $shipment_info[]        = array(
+            'date'     => isset( $value['date'] ) ? (string) $value['date'] : '',
+            'time'     => isset( $value['time'] ) ? (string) $value['time'] : '',
+            'location' => (string) $value['location'],
+            'status'   => isset( $value['status'] ) ? (string) $value['status'] : '',
+        );
+    }
+    $config = array(
+        'labels'        => (string) $maplabels,
+        'zoom'          => $shmap_zoom,
+        'lat'           => $shmap_latitude,
+        'lng'           => $shmap_longitude,
+        'mapType'       => $shmap_type,
+        'country'       => $shmap_country_restrict,
+        'labelColor'    => $label_color ? $label_color : '#fff',
+        'labelSize'     => ( $label_size ? $label_size : 18 ) . 'px',
+        'marker'        => get_option('shmap_marker') ? esc_url_raw( get_option('shmap_marker') ) : esc_url_raw( WPCARGO_PLUGIN_URL . 'admin/assets/images/wpcmarker.png' ),
+        'currentMarker' => esc_url_raw( apply_filters( 'shmap_current_marker_url', WPCARGO_PLUGIN_URL . 'admin/assets/images/current-map.png' ) ),
+        'addresses'     => array_reverse( $shipment_addresses ),
+        'shipments'     => array_reverse( $shipment_info ),
+        'i18n'          => array(
+            'date'     => __( 'Date', 'wpcargo' ),
+            'location' => __( 'Location', 'wpcargo' ),
+            'status'   => __( 'Status', 'wpcargo' ),
+        ),
+    );
+    $json_flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
     ?>
     <script>
-        /*
-        ** Google map Script Auto Complete address
-        */
+        /* Google map script: address autocomplete + shipment history markers */
+        var wpcargoMapConfig = <?php echo wp_json_encode( $config, $json_flags ); ?>;
         var placeSearch, autocomplete, map, geocoder;
         var componentForm = {
             street_number: 'short_name',
@@ -380,22 +400,22 @@ function wpcargo_shipment_history_map_callback( $shipment_id ){
             country: 'long_name',
             postal_code: 'short_name'
         };
-        var labels = '<?php echo esc_html($maplabels); ?>';
+        var labels = wpcargoMapConfig.labels;
         var labelIndex = 0;
         function wpcSHinitMap() {
             geocoder = new google.maps.Geocoder();
             getPlace_dynamic();
-            var map = new google.maps.Map( document.getElementById('wpcargo-shmap'), {
-                zoom: <?php echo esc_html( $shmap_zoom ); ?>,
-                center: {lat: <?php echo esc_html($shmap_latitude); ?>, lng: <?php echo esc_html($shmap_longitude); ?>},
-                mapTypeId: '<?php echo esc_html($shmap_type); ?>',
+            var mapEl = document.getElementById('wpcargo-shmap');
+            if ( ! mapEl ) {
+                return;
+            }
+            var map = new google.maps.Map( mapEl, {
+                zoom: wpcargoMapConfig.zoom,
+                center: { lat: wpcargoMapConfig.lat, lng: wpcargoMapConfig.lng },
+                mapTypeId: wpcargoMapConfig.mapType
             });
-            /*  Map script
-            **  Initialize Shipment Locations
-            */
-            var shipmentAddress = <?php echo json_encode( $addressLocations ); ?>;
-            var shipmentData    = <?php echo json_encode( $shipment_info ); ?>;
-
+            var shipmentAddress = wpcargoMapConfig.addresses;
+            var shipmentData    = wpcargoMapConfig.shipments;
             var flightPlanCoordinates = [];
             var lastAddress           = false;
             var shipmentlength        = shipmentData.length - 1;
@@ -415,29 +435,43 @@ function wpcargo_shipment_history_map_callback( $shipment_id ){
             var input = document.getElementsByClassName('status_location');
             var options = {
                 bounds: defaultBounds,
-                types: ['geocode'],
-                <?php if( !empty( $shmap_country_restrict ) ): ?>
-                    componentRestrictions: {country: "<?php echo esc_html( $shmap_country_restrict ); ?>"}
-                <?php endif; ?>
+                types: ['geocode']
             };
-            for (i = 0; i < input.length; i++) {
+            if ( wpcargoMapConfig.country ) {
+                options.componentRestrictions = { country: wpcargoMapConfig.country.split(',') };
+            }
+            for (var i = 0; i < input.length; i++) {
                 autocomplete = new google.maps.places.Autocomplete(input[i], options);
             }
             <?php do_action( 'wpc_after_get_dynamic_place' ); ?>
         }
+        function wpcargoInfoWindowContent( data ) {
+            // Build the info window with text nodes so history values can never inject markup.
+            var wrap = document.createElement('div');
+            [
+                [ wpcargoMapConfig.i18n.date, ( data.date || '' ) + ' ' + ( data.time || '' ) ],
+                [ wpcargoMapConfig.i18n.location, data.location || '' ],
+                [ wpcargoMapConfig.i18n.status, data.status || '' ]
+            ].forEach(function( row ){
+                var line  = document.createElement('div');
+                var label = document.createElement('strong');
+                label.textContent = row[0] + ': ';
+                line.appendChild( label );
+                line.appendChild( document.createTextNode( row[1] ) );
+                wrap.appendChild( line );
+            });
+            return wrap;
+        }
         function codeAddress( geocoder, map, address, flightPlanCoordinates, index, shipmentData, lastAddress ) {
-            var wpclabelColor   = '<?php echo ( get_option('shmap_label_color') ) ? esc_html( get_option('shmap_label_color') ) : '#fff' ;  ?>';
-            var wpclabelSize    = '<?php echo ( get_option('shmap_label_size') ) ? esc_html( get_option('shmap_label_size') ).'px' : '18px' ;  ?>';
-            var wpcMapMarker    = '<?php echo ( get_option('shmap_marker') ) ? esc_url( get_option('shmap_marker') ) : esc_url(WPCARGO_PLUGIN_URL.'/admin/assets/images/wpcmarker.png') ;  ?>';
-            var wpcCurrMarker   = '<?php echo esc_url(apply_filters( 'shmap_current_marker_url', WPCARGO_PLUGIN_URL.'/admin/assets/images/current-map.png' ));  ?>';
+            var wpcMapMarker = wpcargoMapConfig.marker;
             geocoder.geocode({'address': address}, function(results, status) {
                 if (status === 'OK') {
                     var geolatlng = { lat: results[0].geometry.location.lat(),  lng: results[0].geometry.location.lng() };
-                    var mapLabel  = {text: labels[index % labels.length], color: wpclabelColor, fontSize: wpclabelSize };
+                    var mapLabel  = { text: labels[index % labels.length], color: wpcargoMapConfig.labelColor, fontSize: wpcargoMapConfig.labelSize };
                     flightPlanCoordinates[index] = geolatlng;
                     if( lastAddress === true ){
                         map.setCenter( geolatlng );
-                        wpcMapMarker  = wpcCurrMarker;
+                        wpcMapMarker  = wpcargoMapConfig.currentMarker;
                         mapLabel      = '';
                     }
                     var marker = new google.maps.Marker({
@@ -446,20 +480,8 @@ function wpcargo_shipment_history_map_callback( $shipment_id ){
                         position: results[0].geometry.location,
                         icon: wpcMapMarker
                     });
-
-                    /*
-                    ** Marker Information window
-                    */
-                    // shipmentData
-                    var sAddressDate = shipmentData[index].date;
-                    var sAddresstime = shipmentData[index].time;
-                    var sAddresslocation = shipmentData[index].location;
-                    var sAddressstatus = shipmentData[index].status;
-                    var shipemtnInfo = '<strong><?php esc_html_e('Date', 'wpcargo'); ?>:</strong> '+sAddressDate+' '+sAddresstime+'</br>'+
-                                        '<strong><?php esc_html_e('Location', 'wpcargo'); ?>:</strong> '+sAddresslocation+'</br>'+
-                                        '<strong><?php esc_html_e('Status', 'wpcargo'); ?>:</strong> '+sAddressstatus;
                     var infowindow = new google.maps.InfoWindow({
-                        content: shipemtnInfo
+                        content: wpcargoInfoWindowContent( shipmentData[index] || {} )
                     });
                     marker.addListener('click', function() {
                         infowindow.open(map, marker);
@@ -469,8 +491,7 @@ function wpcargo_shipment_history_map_callback( $shipment_id ){
         }
     </script>
     <?php
-    echo wpcargo_map_script( 'wpcSHinitMap' );
-    }
+    echo wpcargo_map_script( 'wpcSHinitMap' ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped inside wpcargo_map_script().
 }
 function wpcargo_track_shipment_status_result( $shimpment_details ){
 		$shipment_status = esc_html( get_post_meta( $shimpment_details->ID, 'wpcargo_status', true ) );
@@ -494,13 +515,13 @@ function wpcargo_before_invoice_font_content_callback(){
             @import url('<?php echo esc_url( $print_fonts[$ffamily]['url'] ); ?>');
             #wpcargo-result-print *{
                 font-family: <?php echo esc_html( $print_fonts[$ffamily]['fontfamily'] ); ?> !important;
-                font-size: <?php echo esc_html($fsize); ?>px;
+                font-size: <?php echo absint($fsize); ?>px;
             } 
             @media print{
                 @import url('<?php echo esc_url( $print_fonts[$ffamily]['url'] ); ?>');
                 *{
                     font-family: <?php echo esc_html($print_fonts[$ffamily]['fontfamily']); ?> !important;
-                    font-size: <?php echo esc_html($fsize); ?>px;
+                    font-size: <?php echo absint($fsize); ?>px;
                 } 
             }
         <?php endif; ?>	
@@ -597,7 +618,7 @@ function wpcargo_invoice_barcode_info_callback( $shipmentDetails ){
     $barcode_width    = wpcargo_print_barcode_sizes()['invoice']['width']? : 200;
     ?>
     <section style="text-align:center;" >
-        <img id="admin-invoice-barcode" class="invoice-barcode" style="height: <?php echo absint( esc_html($barcode_height) ).'px'; ?>; width: <?php echo absint( esc_html($barcode_width) ).'px'; ?>" src="<?php echo esc_html( $wpcargo->barcode_url( $shipmentDetails['shipmentID'] ) ); ?>">
+        <img id="admin-invoice-barcode" class="invoice-barcode" style="height: <?php echo absint( $barcode_height ).'px'; ?>; width: <?php echo absint( $barcode_width ).'px'; ?>" src="<?php echo esc_attr( $wpcargo->barcode_url( $shipmentDetails['shipmentID'] ) ); ?>">
         <p style="font-size:18px;"><?php echo esc_html( get_the_title( $shipmentDetails['shipmentID']) ); ?><p>
     </section>
     <?php
@@ -633,8 +654,8 @@ function wpcargo_end_invoice_section_callback( $shipmentDetails ){
                             <?php if( in_array( $field_key, wpcargo_package_dim_meta() ) && !wpcargo_package_settings()->dim_unit_enable ){ continue; } ?>
                             <td>
                                 <?php 
-                                    $package_data = array_key_exists( $field_key, $data_value ) ? $data_value[$field_key] : '' ;
-                                    echo is_array( $package_data ) ? implode(',', esc_html($package_data) ) : esc_html( $package_data ); 
+                                    $package_data = ( is_array( $data_value ) && array_key_exists( $field_key, $data_value ) ) ? $data_value[$field_key] : '' ;
+                                    echo is_array( $package_data ) ? esc_html( implode( ', ', array_filter( $package_data, 'is_scalar' ) ) ) : esc_html( $package_data ); 
                                 ?>
 
                             </td>
@@ -651,7 +672,7 @@ function wpcargo_end_invoice_section_callback( $shipmentDetails ){
 add_action('wpc_add_settings_nav','wpc_email_settings_navigation',15);
 function wpc_email_settings_navigation(){
 
-    $view = sanitize_text_field($_GET['page']);
+    $view = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
     ?> 
       <a class="nav-tab <?php echo ( $view == 'wpcargo-email-settings') ? 'nav-tab-active' : '' ;  ?>" href="<?php echo esc_url(admin_url().'admin.php?page=wpcargo-email-settings'); ?>" ><?php echo esc_html( wpcargo_client_email_settings_label() ); ?></a>
   <a class="nav-tab <?php echo ( $view == 'wpcargo-admin-email-settings') ? 'nav-tab-active' : '' ;  ?>" href="<?php echo esc_url(admin_url().'admin.php?page=wpcargo-admin-email-settings'); ?>" ><?php echo esc_html( wpcargo_admin_email_settings_label() ); ?></a>

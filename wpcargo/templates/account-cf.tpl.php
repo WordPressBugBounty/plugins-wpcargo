@@ -3,7 +3,8 @@ if (!defined('ABSPATH')){
     exit; // Exit if accessed directly
 }
 global $wpdb;
-$cf_fields = $wpdb->get_results(" * FROM ".$wpdb->prefix."wpcargo_custom_fields WHERE display_flags LIKE '%account_page%' ORDER BY ABS(weight)");
+// Was missing "SELECT", so this query always failed.
+$cf_fields = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}wpcargo_custom_fields WHERE display_flags LIKE '%account_page%' ORDER BY ABS(weight)" );
 ?>
 <style type="text/css">
 	@media only screen and (max-width:767px) {
@@ -21,7 +22,7 @@ $cf_fields = $wpdb->get_results(" * FROM ".$wpdb->prefix."wpcargo_custom_fields 
 			if( !empty($cf_fields) ){
 				$counter_thead = 2;
 				foreach($cf_fields as $result){
-					?>.wpc-ca-list-td:nth-of-type(<?php echo esc_html( $counter_thead ); ?>):before {	content: "<?php echo esc_html( $result->label ); ?>";}<?php
+					?>.wpc-ca-list-td:nth-of-type(<?php echo esc_html( $counter_thead ); ?>):before {	content: "<?php echo esc_html( wpcargo_css_string( $result->label ) ); ?>";}<?php
 					$counter_thead++;
 				}
 			}
@@ -64,16 +65,16 @@ $cf_fields = $wpdb->get_results(" * FROM ".$wpdb->prefix."wpcargo_custom_fields 
 									}
 								}							
 								?>							
-							<td><a class="view-shipment" href="#" data-id="<?php echo esc_html(get_the_ID()); ?>"><?php esc_html_e('View Details', 'wpcargo'); ?></a></td>	
+							<td><a class="view-shipment" href="#" data-id="<?php echo (int) get_the_ID(); ?>"><?php esc_html_e('View Details', 'wpcargo'); ?></a></td>	
 						 </tr>
 						<?php
 						endwhile;
 					else:
-						?><tr><td colspan="<?php echo count( $cf_fields ) + 2; ?>"><?php esc_html_e('No Shipment found!', 'wpcargo'); ?></td></tr><?php
+						?><tr><td colspan="<?php echo (int) count( (array) $cf_fields ) + 2; ?>"><?php esc_html_e('No Shipment found!', 'wpcargo'); ?></td></tr><?php
 					endif;				
 				?>
 			</tbody>		
 		</table>
-		<?php echo wp_kses(wpcargo_pagination( array( 'custom_query' => $shipment_query ) ), 'post'); ?>	
+		<?php wpcargo_pagination( array( 'custom_query' => $shipment_query ) ); ?>	
 	</div>	
 </div>		

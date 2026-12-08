@@ -63,8 +63,6 @@
 		<?php if( get_option('shmap_api') ): ?>
 		<th scope="row"><?php esc_html_e( 'Point of Orgin', 'wpcargo' ); ?></th>
 			<td>
-				<input type="hidden" name="shmap_longitude" id="shmap_longitude" value="<?php echo esc_html($shmap_longitude); ?>">
-				<input type="hidden" name="shmap_latitude" id="shmap_latitude" value="<?php echo esc_html($shmap_latitude); ?>">
 				<input style="min-width: 400px;" type="text" name="shmap_origin_marker" id="shmap_origin_marker" value="<?php echo esc_html($shmap_origin_marker); ?>" required>
 				<div id="wpcpod-route-origin">
 					<p class="description"><?php esc_html_e( 'Note: Dag the map marker to generate Point of Orgin', 'wpcargo' ) ; ?></p>
@@ -76,13 +74,13 @@
 		<tr>
 			<th><?php esc_html_e('Longitude', 'wpcargo' ); ?></th>
 			<td>
-				<input type="text" name="shmap_longitude" value="<?php echo esc_html($shmap_longitude); ?>">
+				<input type="text" name="shmap_longitude" id="shmap_longitude" value="<?php echo esc_attr($shmap_longitude); ?>">
 			</td>
 		</tr>
 		<tr>
 			<th><?php esc_html_e('Latitude', 'wpcargo' ); ?></th>
 			<td>
-				<input type="text" name="shmap_latitude" value="<?php echo esc_html($shmap_latitude); ?>">
+				<input type="text" name="shmap_latitude" id="shmap_latitude" value="<?php echo esc_attr($shmap_latitude); ?>">
 			</td>
 		</tr>
 		<tr>
@@ -159,7 +157,7 @@
 </form>
 <?php if( get_option('shmap_api') ): ?>
 	<script
-		src="https://maps.googleapis.com/maps/api/js?key=<?php echo esc_attr(get_option('shmap_api')); ?>&callback=initialize&libraries=&v=weekly"
+		src="<?php echo esc_url( add_query_arg( array( 'key' => rawurlencode( trim( (string) get_option('shmap_api') ) ), 'callback' => 'initialize', 'v' => 'weekly', 'loading' => 'async' ), 'https://maps.googleapis.com/maps/api/js' ) ); ?>"
 		defer
 	></script>
 	<script>
@@ -168,7 +166,7 @@
 		var geocoder;
 		function initialize() {
 			geocoder = new google.maps.Geocoder();
-			var geoCooridinates = { lat: <?php echo esc_html($shmap_latitude); ?>, lng: <?php echo esc_html($shmap_longitude); ?> };
+			var geoCooridinates = { lat: <?php echo (float) $shmap_latitude; ?>, lng: <?php echo (float) $shmap_longitude; ?> };
 			var map = new google.maps.Map(document.getElementById('wpcpod-ro-map'), { 
 				zoom: 13, 
 				center: geoCooridinates,
@@ -190,8 +188,9 @@
 			marker.addListener('dragend', function( event ){
 				var latitude = event.latLng.lat();
 				var longitude =  event.latLng.lng();
-				document.getElementById( 'shmap_longitude' ).value = latitude;
-				document.getElementById( 'shmap_latitude' ).value = longitude;
+				// These two were swapped before (latitude was saved as longitude).
+				document.getElementById( 'shmap_latitude' ).value = latitude;
+				document.getElementById( 'shmap_longitude' ).value = longitude;
 
 				geocodePosition(marker.getPosition());
 					

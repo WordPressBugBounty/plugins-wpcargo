@@ -1,55 +1,7 @@
 <?php
-if ( ! function_exists( 'cache_users' ) ) :
-	/**
-	 * Prime the user cache for a list of user IDs.
-	 *
-	 * @param array $user_ids Array of user IDs.
-	 * @return void
-	 */
-	function cache_users( $user_ids ) {
-		global $wpdb;
-
-		$user_ids = array_filter( array_map( 'absint', (array) $user_ids ) );
-
-		if ( empty( $user_ids ) ) {
-			return;
-		}
-
-		// Prime user meta cache.
-		update_meta_cache( 'user', $user_ids );
-
-		// Determine which users are not already cached.
-		$uncached = array();
-
-		foreach ( $user_ids as $user_id ) {
-			if ( false === wp_cache_get( $user_id, 'users' ) ) {
-				$uncached[] = $user_id;
-			}
-		}
-
-		if ( empty( $uncached ) ) {
-			return;
-		}
-
-		$placeholders = implode( ',', array_fill( 0, count( $uncached ), '%d' ) );
-
-		$query = $wpdb->prepare(
-			"SELECT * FROM {$wpdb->users} WHERE ID IN ($placeholders)",
-			$uncached
-		);
-
-		$users = $wpdb->get_results( $query );
-
-		foreach ( $users as $user ) {
-			wp_cache_add( $user->ID, $user, 'users' );
-			wp_cache_add( $user->user_login, $user->ID, 'userlogins' );
-			wp_cache_add( $user->user_nicename, $user->ID, 'userslugs' );
-			wp_cache_add( $user->user_email, $user->ID, 'useremail' );
-		}
-	}
-endif;
-
-if (!defined('ABSPATH')) exit;
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
 
 class WPCargo
 {
@@ -141,7 +93,7 @@ class WPCargo
 	{
 		$barcode 		= $this->barcode_url($shipment_id);
 		if ($html) {
-			$barcode 	= '<img class="wpcargo_shipment_barcode1" src="' . $barcode . '" alt="' . get_the_title($shipment_id) . '" />';
+			$barcode 	= '<img class="wpcargo_shipment_barcode1" src="' . esc_attr($barcode) . '" alt="' . esc_attr(get_the_title($shipment_id)) . '" />';
 		}
 		return $barcode;
 	}
@@ -164,7 +116,7 @@ class WPCargo
 		$wpcargo_option_settings 	= $this->settings();
 		if ($wpcargo_option_settings) {
 			if (array_key_exists('settings_shipment_status', $wpcargo_option_settings)) {
-				$get_all_status 	= trim($wpcargo_option_settings['settings_shipment_status']);
+				$get_all_status 	= trim((string) $wpcargo_option_settings['settings_shipment_status']);
 				if ($get_all_status) {
 					$status = array_map('trim', explode(",", $get_all_status));
 				}
@@ -174,7 +126,8 @@ class WPCargo
 	}
 	protected function settings()
 	{
-		return (get_option('wpcargo_option_settings')) ? get_option('wpcargo_option_settings') : array();
+		$settings = get_option('wpcargo_option_settings');
+		return is_array($settings) ? $settings : array();
 	}
 	protected function logo()
 	{
@@ -192,7 +145,7 @@ class WPCargo
 		$status 		= array();
 		$mail_status 	=  get_option('wpcargo_mail_status');
 		if ($mail_status) {
-			$status = $mail_status;
+			$status = (array) $mail_status;
 		}
 		return $status;
 	}
@@ -201,7 +154,7 @@ class WPCargo
 		$status 		= array();
 		$mail_status 	=  get_option('wpcargo_admin_mail_status');
 		if ($mail_status) {
-			$status = $mail_status;
+			$status = (array) $mail_status;
 		}
 		return $status;
 	}
@@ -215,7 +168,8 @@ class WPCargo
 	}
 	protected function client_mail_settings()
 	{
-		return get_option('wpcargo_mail_settings');
+		$settings = get_option('wpcargo_mail_settings');
+		return is_array($settings) ? $settings : array();
 	}
 	protected function client_mail_active()
 	{
@@ -246,7 +200,7 @@ class WPCargo
 			$subject = esc_html__('Shipment Notification', 'wpcargo');
 		}
 
-		if (!empty(trim(get_option('wpcargo_admin_mail_subject')))) {
+		if (!empty(trim((string) get_option('wpcargo_admin_mail_subject')))) {
 			$subject = get_option('wpcargo_admin_mail_subject');
 		}
 		return $subject;
@@ -263,7 +217,7 @@ class WPCargo
 	protected function admin_mail_to()
 	{
 		$mail_to = '';
-		if (!empty(trim(get_option('wpcargo_admin_mail_to')))) {
+		if (!empty(trim((string) get_option('wpcargo_admin_mail_to')))) {
 			$mail_to =  get_option('wpcargo_admin_mail_to');
 		}
 		return $mail_to;
@@ -272,7 +226,7 @@ class WPCargo
 	{
 		$mail_body = wpcargo_default_client_email_body();
 		$wpcargo_mail_settings = $this->client_mail_settings();
-		if (!empty($wpcargo_mail_settings) && array_key_exists('wpcargo_mail_message', $wpcargo_mail_settings) && !empty(trim($wpcargo_mail_settings['wpcargo_mail_message']))) {
+		if (!empty($wpcargo_mail_settings) && array_key_exists('wpcargo_mail_message', $wpcargo_mail_settings) && !empty(trim((string) $wpcargo_mail_settings['wpcargo_mail_message']))) {
 			$mail_body =  $wpcargo_mail_settings['wpcargo_mail_message'];
 		}
 		return $mail_body;
@@ -280,7 +234,7 @@ class WPCargo
 	protected function admin_mail_body()
 	{
 		$mail_body = wpcargo_default_admin_email_body();
-		if (!empty(trim(get_option('wpcargo_admin_mail_body')))) {
+		if (!empty(trim((string) get_option('wpcargo_admin_mail_body')))) {
 			$mail_body =  get_option('wpcargo_admin_mail_body');
 		}
 		return $mail_body;
@@ -289,7 +243,7 @@ class WPCargo
 	{
 		$mail_footer = wpcargo_default_email_footer();
 		$wpcargo_mail_settings = $this->client_mail_settings();
-		if (!empty($wpcargo_mail_settings) && array_key_exists('wpcargo_mail_footer', $wpcargo_mail_settings) && !empty(trim($wpcargo_mail_settings['wpcargo_mail_footer']))) {
+		if (!empty($wpcargo_mail_settings) && array_key_exists('wpcargo_mail_footer', $wpcargo_mail_settings) && !empty(trim((string) $wpcargo_mail_settings['wpcargo_mail_footer']))) {
 			$mail_footer =  $wpcargo_mail_settings['wpcargo_mail_footer'];
 		}
 		return $mail_footer;
@@ -297,7 +251,7 @@ class WPCargo
 	protected function admin_mail_footer()
 	{
 		$mail_footer = wpcargo_default_email_footer();
-		if (!empty(trim(get_option('wpcargo_admin_mail_footer')))) {
+		if (!empty(trim((string) get_option('wpcargo_admin_mail_footer')))) {
 			$mail_footer = get_option('wpcargo_admin_mail_footer');
 		}
 		return $mail_footer;
@@ -357,23 +311,15 @@ class WPCargo
 	}
 	public function agents()
 	{
-		global $wpdb;
-		$results =  $wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->prefix}users AS tbluser LEFT JOIN {$wpdb->prefix}usermeta AS tbluserdata ON tbluser.ID = tbluserdata.user_id WHERE tbluserdata.meta_key LIKE %s", 'wp_capabilities'), OBJECT);
-
-		$agent_name	= array();
-		$users		= array();
-		foreach ($results as $user) {
-			array_push($agent_name, array(
-				'id' => $user->ID,
-				'name' => $user->display_name,
-				'role' => array_keys(maybe_unserialize($user->meta_value))
-			));
-		}
-
-		foreach ($agent_name as $aget_user => $agent) {
-			if (in_array('cargo_agent', $agent['role'])) {
-				$users[$agent['id']] = $agent['name'];
-			}
+		// Only fetch the two columns needed instead of joining every row of usermeta.
+		$users  = array();
+		$agents = get_users(array(
+			'role'    => 'cargo_agent',
+			'fields'  => array('ID', 'display_name'),
+			'orderby' => 'display_name',
+		));
+		foreach ($agents as $agent) {
+			$users[(int) $agent->ID] = $agent->display_name;
 		}
 		return $users;
 	}
@@ -388,11 +334,10 @@ class WPCargo
 	}
 	function agent_display_name($userID)
 	{
-		global $wpdb;
-		$table_prefix = $wpdb->prefix;
 		$display_name = $userID;
 		if (is_numeric($userID)) {
-			$display_name =  $wpdb->get_var($wpdb->prepare('SELECT `display_name` FROM `' . $table_prefix . 'users` WHERE `ID` = %d', $userID));
+			$user = get_userdata((int) $userID);
+			$display_name = $user ? $user->display_name : null;
 		}
 		return $display_name;
 	}
@@ -424,12 +369,13 @@ class WPCargo
 			$field = 'display_name';
 		}
 
-		$query = $wpdb->prepare(
-			"SELECT ID FROM {$wpdb->users} WHERE {$field} LIKE %s",
-			$value
+		// $field is restricted to the whitelist above, so interpolating the column name is safe.
+		return $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->prepare(
+				"SELECT ID FROM {$wpdb->users} WHERE {$field} LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$value
+			)
 		);
-
-		return $wpdb->get_var( $query );
 	}
 	function time_format()
 	{
@@ -448,7 +394,6 @@ class WPCargo
 	}
 	protected function all_wpcargo_users()
 	{
-		global $wpdb;
 		$wpcargo_args 	= apply_filters('all_wpcargo_users', array(
 			'role__in'     => wpcargo_user_roles_list()
 		));
@@ -461,7 +406,7 @@ class WPCargo
 		$options 	= $this->settings();
 		$prefix 	= '';
 		if (array_key_exists('wpcargo_title_prefix', $options)) {
-			$prefix = trim($options['wpcargo_title_prefix']);
+			$prefix = trim((string) $options['wpcargo_title_prefix']);
 		}
 		return apply_filters('wpcargo_prefix', $prefix);
 	}
@@ -490,38 +435,39 @@ class WPCargo
 	}
 	protected function number_digit()
 	{
-		return (get_option('wpcargo_title_numdigit')) ? get_option('wpcargo_title_numdigit') : 12;
+		$digits = (int) get_option('wpcargo_title_numdigit');
+		return $digits > 0 ? min(18, $digits) : 12;
 	}
 	public function create_shipment_number()
 	{
-		global $wpdb;
-		$numdigit  	= $this->number_digit;
-		$numstr = '';
-		for ($i = 1; $i < $numdigit; $i++) {
-			$numstr .= 9;
-		}
-		$rand_number 	= str_pad(wp_rand(0, $numstr), $numdigit, "0", STR_PAD_LEFT);
-		$prefix_extra = apply_filters('wpcargo_prefix_extra', $this->prefix);
-		$suffix_extra = apply_filters('wpcargo_suffix_extra', $this->suffix);
-		$shipment_title = $prefix_extra . $rand_number . $suffix_extra;
-
-		$shipment_title = apply_filters('wpcargo_generated_shipment_number', $shipment_title, $rand_number);
+		// Clamp to 1–18 digits so the random range always fits a 64-bit integer.
+		$numdigit = min(18, max(1, (int) $this->number_digit));
+		$max      = (int) str_repeat('9', max(1, $numdigit - 1));
 		if (! function_exists('post_exists')) {
 			require_once(ABSPATH . 'wp-admin/includes/post.php');
 		}
-		if (get_option('wpcargo_restrict_duplicate')) {
-			if (post_exists($shipment_title)) {
-				return $this->create_shipment_number();
-			}
-		}
+		$restrict = get_option('wpcargo_restrict_duplicate');
+		$attempts = 0;
+		do {
+			$rand_number    = str_pad((string) wp_rand(0, $max), $numdigit, '0', STR_PAD_LEFT);
+			$prefix_extra   = apply_filters('wpcargo_prefix_extra', $this->prefix);
+			$suffix_extra   = apply_filters('wpcargo_suffix_extra', $this->suffix);
+			$shipment_title = $prefix_extra . $rand_number . $suffix_extra;
+			$shipment_title = apply_filters('wpcargo_generated_shipment_number', $shipment_title, $rand_number);
+			$attempts++;
+		} while ($restrict && $attempts < 20 && post_exists($shipment_title));
 		return esc_html($shipment_title);
 	}
 	public function is_title_exist($title = '')
 	{
 		global $wpdb;
-		$sql 	= $wpdb->prepare("SELECT COUNT(*) FROM `{$wpdb->prefix}posts` WHERE `post_type` = 'wpcargo_shipment' AND `post_status` IN ('publish', 'pending', 'draft') AND `post_title` = %s", $title);
+		$sql 	= $wpdb->prepare("SELECT COUNT(*) FROM `{$wpdb->posts}` WHERE `post_type` = 'wpcargo_shipment' AND `post_status` IN ('publish', 'pending', 'draft') AND `post_title` = %s", $title);
 		$sql  	= apply_filters('wpcargo_is_title_exist_sql', $sql, $title);
-		$result =  $wpdb->get_var($sql);
+		if (! is_string($sql) || '' === $sql) {
+			return 0;
+		}
+		// $sql was built with $wpdb->prepare() above; the filter is kept for add-on compatibility.
+		$result =  $wpdb->get_var($sql); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return $result;
 	}
 }

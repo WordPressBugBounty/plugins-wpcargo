@@ -3,7 +3,7 @@
 namespace Picqer\Barcode;
 
 // Represents a single bar or space in a barcode
-class BarcodeBar
+readonly class BarcodeBar
 {
     protected int $width;
     protected int $height;

@@ -1,6 +1,6 @@
 <?php if(!defined('ABSPATH')) { exit; } ?>
 <?php
-	$view = sanitize_text_field($_GET['page']);
+	$view = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
 ?>
 <h2 id="wpcargo-settings-nav" class="nav-tab-wrapper">
   <a class="nav-tab <?php echo ( $view == 'wpcargo-settings') ? 'nav-tab-active' : '' ;  ?>" href="<?php echo esc_url(admin_url().'admin.php?page=wpcargo-settings'); ?>" ><?php echo esc_html( wpcargo_general_settings_label() ); ?></a>

@@ -9,7 +9,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WPCargo_Metabox {
 	public $text_domain = 'wpcargo';
 	public function __construct() {
-		add_filter('wp_mail_content_type', array( $this, 'wpcargo_set_content_type' ));
+		// Previously every e-mail sent by the site was forced to text/html, which broke
+		// WordPress core plain-text mails (e.g. password reset links). Now only messages
+		// that actually contain HTML and have no explicit Content-Type are sent as HTML.
+		add_filter( 'wp_mail', array( $this, 'wpcargo_maybe_html_mail' ) );
 		if ( is_admin() ) {
 			add_action( 'wpcargo_shipper_meta_section', array( $this, 'wpc_shipper_meta_template' ), 10 );
 			add_action( 'wpcargo_receiver_meta_section', array( $this, 'wpc_receiver_meta_template' ), 10 );
@@ -19,7 +22,7 @@ class WPCargo_Metabox {
 			add_action( 'add_meta_boxes', array( $this, 'add_metabox'  ) );
 			add_action( 'post_submitbox_misc_actions', array( $this, 'shipment_status_display_callback' ) );
 		}
-		add_filter( 'login_redirect', array( $this, 'wpc_custom_login_redirect' ), 50 );
+		add_filter( 'login_redirect', array( $this, 'wpc_custom_login_redirect' ), 50, 3 );
 		add_filter( 'wpcargo_shipment_details_mb', array( $this, 'wpc_shipment_details_mb' ) );
 		add_action( 'after_setup_theme', array( $this, 'wpc_remove_admin_bar' ) );
 		add_action( 'admin_init',  array( $this, 'wpc_blockusers_init' ) );
@@ -29,19 +32,11 @@ class WPCargo_Metabox {
 	*/
 	public function shipment_status_display_callback( $post ){
 		global $wpcargo;
-		$screen = get_current_screen();
-		if( $screen->post_type != 'wpcargo_shipment' ){
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if( ! $screen || $screen->post_type != 'wpcargo_shipment' ){
 			return false;
 		}
 		$current_status 	= get_post_meta( $post->ID, 'wpcargo_status', TRUE);
-		$shipments_update 	= maybe_unserialize( get_post_meta( $post->ID, 'wpcargo_shipments_update', TRUE) );
-		$location 			= '';
-		if( !empty( $shipments_update ) ){
-			$_history = array_pop ( $shipments_update );
-			if( array_key_exists( 'location', $_history )){
-				$location 	=  $_history['location'];
-			}
-		}
 		?>
 		<div class="misc-pub-section wpc-status-section" style="background-color: #d4d4d4; border-top: 1px solid #757575;border-bottom: 1px solid #757575;">
 			<h3 style="border-bottom: 1px solid #757575; padding-bottom: 6px;"><?php esc_html_e( 'Current Status', 'wpcargo' ); ?>: <?php echo wp_kses_post(wpcargo_html_value( $current_status )); ?></h3>
@@ -58,7 +53,7 @@ class WPCargo_Metabox {
 							$value = esc_html( current_time( $wpcargo->time_format ) );
 						}
 						if( $history_name != 'updated-name' ){
-							echo '<label for="'.esc_html($history_name).'">'.esc_html($history_value['label']).'</label>';
+							echo '<label for="'.esc_attr($history_name).'">'.esc_html($history_value['label']).'</label>';
 							echo wp_kses(wpcargo_field_generator( $history_value, $history_name, $value, 'history-update '.$picker_class.' status_'.$history_name ), array(
 								'p' => array(
 									'class' => array(),
@@ -107,7 +102,7 @@ class WPCargo_Metabox {
 		<?php
 	}
 	public function add_metabox() {
-		global $current_user;
+		$current_user    = wp_get_current_user();
 		$wpc_mp_settings = get_option('wpc_mp_settings');
 		add_meta_box(
 			'wpc_add_meta_box',
@@ -121,7 +116,7 @@ class WPCargo_Metabox {
 			array( $this, 'wpc_sh_metabox_callback' ),
 			'wpcargo_shipment'
 		);
-		if ( $current_user->roles[0] == 'administrator' || $current_user->roles[0] == 'wpcargo_employee' ) {
+		if ( array_intersect( (array) $current_user->roles, array( 'administrator', 'wpcargo_employee' ) ) ) {
 			add_meta_box(
 				'wpcargo_shipment_designation',
 				apply_filters( 'wpc_shipment_history_header', esc_html__( 'Assign shipment to', 'wpcargo' ) ),
@@ -170,11 +165,12 @@ class WPCargo_Metabox {
 	public function wpc_shipment_meta_template(){
 		global $post, $wpcargo;
 		$options 			= get_option('wpcargo_option_settings');
+		$options 			= is_array( $options ) ? $options : array();
 
 		$wpc_date_format 	= $wpcargo->date_format;
 		$wpcargo_expected_delivery_date_picker 	= esc_html( get_post_meta($post->ID, 'wpcargo_expected_delivery_date_picker', true));
 		$wpcargo_pickup_date_picker 			= esc_html( get_post_meta($post->ID, 'wpcargo_pickup_date_picker', true) );
-		$shipment_status   		= $options['settings_shipment_status'];
+		$shipment_status   		= isset( $options['settings_shipment_status'] ) ? (string) $options['settings_shipment_status'] : '';
 		$shipment_status_list 	= explode(",", $shipment_status);
 		$shipment_status_list 	= array_filter( $shipment_status_list );
 		$shipment_status_list 	= apply_filters( 'wpcargo_status_option', $shipment_status_list  );
@@ -203,12 +199,13 @@ class WPCargo_Metabox {
 	}
 	public function wpc_title_autogenerate(){
 		global $post, $wpcargo;
-		$screen = get_current_screen();
-		if( $screen->action == 'add' && $wpcargo->autogenerate_title ){
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if( $screen && $screen->action == 'add' && $wpcargo->autogenerate_title ){
+			$number = wp_specialchars_decode( $wpcargo->create_shipment_number(), ENT_QUOTES );
 			?>
 				<script>
 					jQuery(document).ready(function($) {
-						$( "#titlewrap #title" ).val('<?php echo esc_html($wpcargo->create_shipment_number()); ?>');
+						$( "#titlewrap #title" ).val( <?php echo wp_json_encode( $number, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?> );
 					});
 				</script>
 			<?php
@@ -246,9 +243,60 @@ class WPCargo_Metabox {
 			'status_remarks',
 			'wpcargo_status',
 			'wpcargo_shipments_update',
-			'wpc-multiple-package'
+			'wpc-multiple-package',
+			// Core edit-screen fields that must never become post meta.
+			'post_content',
+			'content',
+			'excerpt',
+			'post_excerpt',
+			'post_name',
+			'post_parent',
+			'menu_order',
+			'comment_status',
+			'ping_status',
+			'tax_input',
+			'newtag',
+			'post_category',
+			'metakeyselect',
+			'metakeyinput',
+			'metavalue',
+			'meta',
+			'sticky',
+			'mm',
+			'jj',
+			'aa',
+			'hh',
+			'mn',
+			'ss',
+			'hidden_mm',
+			'hidden_jj',
+			'hidden_aa',
+			'hidden_hh',
+			'hidden_mn',
+			'cur_mm',
+			'cur_jj',
+			'cur_aa',
+			'cur_hh',
+			'cur_mn',
+			'samplepermalinknonce',
+			'auto_draft',
+			'advanced_view',
+			'reg_shipper_bulk_update_nonce',
+			'wpcargo_bulk_update_nonce',
+			'wpc_mp_inner_custom_box_nonce',
+			'track_shipment_nonce',
+			'publish',
+			'trackback_url',
+			'post_mime_type',
+			'post_author_override',
+			'post_view',
+			'screen',
+			'ID',
+			'edit_date',
+			'_thumbnail_id',
+			'thumbnail_id',
 		);
-		return $excluded_meta_keys;
+		return apply_filters( 'wpcargo_excluded_meta_keys', $excluded_meta_keys );
 	}
 	/**
 	* Handles saving the meta box.
@@ -258,106 +306,112 @@ class WPCargo_Metabox {
 	*/
 	public function save_metabox( $post_id ) {
 		global $wpcargo;
-		// Add nonce for security and authentication.
-		$nonce_name   = isset( $_POST['wpc_metabox_nonce'] ) ? sanitize_text_field($_POST['wpc_metabox_nonce']) : '';
-		$nonce_action = 'wpc_metabox_action';
-		// Check if nonce is set.
-		if ( ! isset( $nonce_name ) ) {
+		// Check if nonce is set and valid.
+		if ( empty( $_POST['wpc_metabox_nonce'] ) ) {
 			return;
 		}
-		// Check if nonce is valid.
-		if ( ! wp_verify_nonce( $nonce_name, $nonce_action ) ) {
+		if ( ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['wpc_metabox_nonce'] ) ), 'wpc_metabox_action' ) ) {
 			return;
 		}
 		// Check if user has permissions to save data.
 		if ( ! current_user_can( 'edit_post', $post_id ) ) {
 			return;
 		}
-		// Check if not an autosave.
-		if ( wp_is_post_autosave( $post_id ) ) {
+		// Check if not an autosave / revision.
+		if ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) ) {
 			return;
 		}
-		//save the last status
-		$get_last_status 		= esc_html(get_post_meta($post_id, 'wpcargo_status', true));
-		// Get all ecluded meta keys in saving post meta
+		// Note: values stay slashed when passed to update_post_meta(), which unslashes them itself.
 		$excluded_meta_keys = $this->excluded_meta_keys();
 
-		if( isset( $_POST['wpcargo_employee'] ) && wpc_can_send_email_employee() ){
-			$employee_assigned = get_post_meta( $post_id, 'wpcargo_employee', true ) ? esc_html(get_post_meta( $post_id, 'wpcargo_employee', true )) : 0;
-			if( $employee_assigned != (int)$_POST['wpcargo_employee'] ){
-				wpcargo_assign_shipment_email( $post_id, sanitize_text_field( $_POST['wpcargo_employee'] ), 'Employee' );
+		if( isset( $_POST['wpcargo_employee'] ) && is_scalar( $_POST['wpcargo_employee'] ) ){
+			$employee_id = absint( $_POST['wpcargo_employee'] );
+			if( wpc_can_send_email_employee() && $employee_id && (int) get_post_meta( $post_id, 'wpcargo_employee', true ) !== $employee_id ){
+				wpcargo_assign_shipment_email( $post_id, $employee_id, 'Employee' );
 			}
-			update_post_meta( $post_id, 'wpcargo_employee', sanitize_text_field( $_POST['wpcargo_employee'] ) );
+			update_post_meta( $post_id, 'wpcargo_employee', $employee_id ? $employee_id : '' );
 		}
-		if( isset( $_POST['agent_fields'] ) && wpc_can_send_email_agent() ){
-			$agent_assigned = get_post_meta( $post_id, 'agent_fields', true ) ? esc_html( get_post_meta( $post_id, 'agent_fields', true ) ) : 0;
-			if( $agent_assigned != (int)$_POST['agent_fields'] ){
-				wpcargo_assign_shipment_email( $post_id, sanitize_text_field( $_POST['agent_fields'] ), 'Agent' );
+		if( isset( $_POST['agent_fields'] ) && is_scalar( $_POST['agent_fields'] ) && wpc_can_send_email_agent() ){
+			$agent_id = absint( $_POST['agent_fields'] );
+			if( $agent_id && (int) get_post_meta( $post_id, 'agent_fields', true ) !== $agent_id ){
+				wpcargo_assign_shipment_email( $post_id, $agent_id, 'Agent' );
 			}
 		}
-		if( isset( $_POST['registered_shipper'] ) && wpc_can_send_email_client() ){
-			$client_assigned = get_post_meta( $post_id, 'registered_shipper', true ) ? esc_html( get_post_meta( $post_id, 'registered_shipper', true ) ) : 0;
-			if( $client_assigned != (int)$_POST['registered_shipper'] ){
-				wpcargo_assign_shipment_email( $post_id, sanitize_text_field( $_POST['registered_shipper'] ), 'Client' );
+		if( isset( $_POST['registered_shipper'] ) && is_scalar( $_POST['registered_shipper'] ) && wpc_can_send_email_client() ){
+			$client_id = absint( $_POST['registered_shipper'] );
+			if( $client_id && (int) get_post_meta( $post_id, 'registered_shipper', true ) !== $client_id ){
+				wpcargo_assign_shipment_email( $post_id, $client_id, 'Client' );
 			}
 		}
 		foreach( $_POST as $key => $value ) {
-			if( in_array( $key, $excluded_meta_keys ) ) {
+			$key = (string) $key;
+			if( in_array( $key, $excluded_meta_keys, true ) ) {
 				continue;
 			}
-			$meta_value = is_array( $value ) ? $value : sanitize_text_field( $value );
-			update_post_meta($post_id, $key, $meta_value);
+			// Never let a form post write protected ("_"-prefixed) or oddly named meta keys.
+			if( '' === $key || is_protected_meta( $key, 'post' ) || ! preg_match( '/^[A-Za-z0-9_\-]+$/', $key ) ) {
+				continue;
+			}
+			if( ! current_user_can( 'edit_post_meta', $post_id, $key ) ) {
+				continue;
+			}
+			$meta_value = is_array( $value ) ? map_deep( $value, 'sanitize_text_field' ) : sanitize_text_field( $value );
+			update_post_meta( $post_id, $key, $meta_value );
 		}
 		$current_user 		= wp_get_current_user();
 		$history_array = array();
 		foreach( wpcargo_history_fields() as $field_name => $field_value ){
 			if( $field_name != 'updated-name' ){
-				$history_array[$field_name] = sanitize_text_field( $_POST[$field_name] );
+				$history_array[$field_name] = ( isset( $_POST[$field_name] ) && is_scalar( $_POST[$field_name] ) ) ? sanitize_text_field( wp_unslash( $_POST[$field_name] ) ) : '';
 			}
 		}
 		$history_array['updated-name'] = sanitize_text_field( $wpcargo->user_fullname( $current_user->ID ) );
 		// Make sure that it is set.
 		$new_history = apply_filters( 'wpcargo_shipment_history_before_save', $history_array, $_POST );
 
+		// Only users allowed to edit the history table (General Settings → "Edit history role")
+		// may replace existing history rows. Everyone else can only append a new status.
+		$gen_settings      = is_array( $wpcargo->settings ) ? $wpcargo->settings : array();
+		$edit_history_role = ! empty( $gen_settings['wpcargo_edit_history_role'] ) ? (array) $gen_settings['wpcargo_edit_history_role'] : array();
+		$can_edit_history  = current_user_can( 'manage_options' ) || array_intersect( (array) $current_user->roles, $edit_history_role );
+		$can_edit_history  = (bool) apply_filters( 'wpcargo_user_can_edit_history', $can_edit_history, $post_id, $current_user );
+
+		$posted_history = null;
+		if( $can_edit_history && array_key_exists( 'wpcargo_shipments_update', $_POST ) ){
+			$posted_history = array();
+			if( is_array( $_POST['wpcargo_shipments_update'] ) ){
+				foreach ( wp_unslash( $_POST['wpcargo_shipments_update'] ) as $row ) {
+					if ( is_array( $row ) ) {
+						$posted_history[] = map_deep( $row, 'sanitize_text_field' );
+					}
+				}
+			}
+		}
+
+		$status_posted = isset( $_POST['status'] ) && is_scalar( $_POST['status'] ) && '' !== trim( (string) $_POST['status'] );
 		$wpcargo_shipments_update 	= array();
-		if( isset( $_POST['status'] ) && $_POST['status'] != '' ){
-			if( array_key_exists( 'wpcargo_shipments_update', $_POST ) ){
-				$shipments_update 				= array();
-				if( is_array( $_POST['wpcargo_shipments_update'] ) ){
-					$shipments_update = array_map( function( $value ){
-						return array_map( 'sanitize_text_field', $value );
-					}, $_POST['wpcargo_shipments_update']  );
-				}
-
-				$wpcargo_shipments_update 		= $shipments_update;
-				$wpcargo_shipments_update[] 	= $new_history;
-			}else{
-				$wpcargo_shipments_update    	= $wpcargo->history( $post_id );
-				$wpcargo_shipments_update[] 	= $new_history;
-			}
-			update_post_meta($post_id, 'status', sanitize_text_field( $_POST['status'] ) );
-			update_post_meta($post_id, 'location', sanitize_text_field( $_POST['location'] ) );
-		}else{
-			if( array_key_exists( 'wpcargo_shipments_update', $_POST ) ){
-				$shipments_update 	= array();
-				if( is_array( $_POST['wpcargo_shipments_update'] ) ){
-					$shipments_update = array_map( function( $value ){
-						return array_map( 'sanitize_text_field', $value );
-					}, $_POST['wpcargo_shipments_update']  );
-				}
-				$wpcargo_shipments_update 	= $shipments_update;
-			}
+		$history_changed            = false;
+		if( $status_posted ){
+			$wpcargo_shipments_update   = ( null !== $posted_history ) ? $posted_history : $wpcargo->history( $post_id );
+			$wpcargo_shipments_update[] = $new_history;
+			$history_changed            = true;
+		}elseif( null !== $posted_history ){
+			$wpcargo_shipments_update   = $posted_history;
+			$history_changed            = true;
 		}
 
-		if( !empty( $wpcargo_shipments_update ) ){
-			update_post_meta($post_id, 'wpcargo_shipments_update', $wpcargo_shipments_update );
+		if( $history_changed && ! empty( $wpcargo_shipments_update ) ){
+			// wp_slash() because update_post_meta() unslashes its input (keeps backslashes intact).
+			update_post_meta( $post_id, 'wpcargo_shipments_update', wp_slash( $wpcargo_shipments_update ) );
 		}
 
-		if( isset( $_POST['status'] )  && !empty( trim( $_POST['status'] ) ) ){
-			$new_status 	= sanitize_text_field( $_POST['status'] );
+		if( $status_posted ){
+			$new_status 	= sanitize_text_field( wp_unslash( $_POST['status'] ) );
+			$location       = ( isset( $_POST['location'] ) && is_scalar( $_POST['location'] ) ) ? sanitize_text_field( wp_unslash( $_POST['location'] ) ) : '';
 			$old_status     = get_post_meta($post_id, 'wpcargo_status', true);
-			update_post_meta( $post_id, 'wpcargo_status', $new_status );
-			update_post_meta( $post_id, 'location', sanitize_text_field( $_POST['location'] ) );
+			update_post_meta( $post_id, 'status', wp_slash( $new_status ) );
+			update_post_meta( $post_id, 'wpcargo_status', wp_slash( $new_status ) );
+			update_post_meta( $post_id, 'location', wp_slash( $location ) );
 			// Dashboard Record and Notification
 			if( $new_status != $old_status ){
 				if( function_exists('wpcfe_save_report') ){
@@ -367,7 +421,6 @@ class WPCargo_Metabox {
 				do_action( 'wpcargo_extra_send_email_notification', $post_id, $new_status );
 				do_action( 'wpc_add_sms_shipment_history', $post_id );
 			}
-
 		}
 		$shipment_type = get_post_meta( $post_id, '__shipment_type', true );
 		if( empty( $shipment_type ) ){
@@ -382,12 +435,15 @@ class WPCargo_Metabox {
 	public function wpc_sh_metabox_callback($post){
 		global $wpdb, $wpcargo;
 		$current_user 			= wp_get_current_user();
-		$shipments 				= maybe_unserialize( get_post_meta( $post->ID, 'wpcargo_shipments_update', true ) );
-		$gen_settings 			= $wpcargo->settings;
-		$edit_history_role 		= ( array_key_exists( 'wpcargo_edit_history_role', $gen_settings ) ) ? $gen_settings['wpcargo_edit_history_role'] : array();
-		$role_intersected 		= array_intersect( $current_user->roles, $edit_history_role );
+		$shipments 				= $wpcargo->history( $post->ID );
+		$gen_settings 			= is_array( $wpcargo->settings ) ? $wpcargo->settings : array();
+		$edit_history_role 		= ! empty( $gen_settings['wpcargo_edit_history_role'] ) ? (array) $gen_settings['wpcargo_edit_history_role'] : array();
+		$role_intersected 		= array_intersect( (array) $current_user->roles, $edit_history_role );
+		if ( empty( $role_intersected ) && current_user_can( 'manage_options' ) && empty( $edit_history_role ) ) {
+			$role_intersected = array( 'administrator' );
+		}
 		$shmap_active 			= get_option('shmap_active');
-		$shmap_api      		= trim( get_option('shmap_api') );
+		$shmap_api      		= trim( (string) get_option('shmap_api') );
 		if( $shmap_active && !empty( $shmap_api ) ){
 			?>
 			<div id="shmap-wrapper" style="margin: 12px 0;">
@@ -404,13 +460,42 @@ class WPCargo_Metabox {
 	public function wpc_sd_metabox_callback($post) {
 		wpcargo_admin_include_template( 'assign-metabox.tpl', $post );
 	}
+	/**
+	 * Kept for backwards compatibility (add-ons may call it directly).
+	 */
 	public function wpcargo_set_content_type( $content_type ) {
 		return 'text/html';
 	}
-	public function wpc_custom_login_redirect( $redirect_to ) {
-		$current_user = wp_get_current_user();
-		if ( in_array( 'wpcargo_client', $current_user->roles ) ) {
-			$redirect_to = get_permalink( get_page_by_path( 'my-account' ) );
+	/**
+	 * Send a mail as HTML when its body contains HTML and no Content-Type header was given.
+	 */
+	public function wpcargo_maybe_html_mail( $args ) {
+		if ( ! apply_filters( 'wpcargo_auto_html_mail', true, $args ) || empty( $args['message'] ) || ! is_string( $args['message'] ) ) {
+			return $args;
+		}
+		$headers = isset( $args['headers'] ) ? $args['headers'] : array();
+		$headers_text = is_array( $headers ) ? implode( "\n", $headers ) : (string) $headers;
+		if ( false !== stripos( $headers_text, 'content-type' ) ) {
+			return $args;
+		}
+		if ( ! preg_match( '#</(p|div|a|table|td|tr|span|strong|b|h[1-6]|li|ul|html|body)>|<br\s*/?>#i', $args['message'] ) ) {
+			return $args;
+		}
+		if ( is_array( $headers ) ) {
+			$headers[] = 'Content-Type: text/html; charset=UTF-8';
+		} else {
+			$headers = trim( $headers ) . ( trim( $headers ) ? "\r\n" : '' ) . 'Content-Type: text/html; charset=UTF-8';
+		}
+		$args['headers'] = $headers;
+		return $args;
+	}
+	public function wpc_custom_login_redirect( $redirect_to, $requested_redirect_to = '', $user = null ) {
+		$current_user = ( $user instanceof WP_User ) ? $user : wp_get_current_user();
+		if ( in_array( 'wpcargo_client', (array) $current_user->roles, true ) ) {
+			$account_page = get_page_by_path( 'my-account' );
+			if ( $account_page ) {
+				$redirect_to = get_permalink( $account_page );
+			}
 		}
 		return $redirect_to;
 	}

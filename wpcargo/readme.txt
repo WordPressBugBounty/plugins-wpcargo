@@ -8,7 +8,7 @@ Plugin URI: https://www.wptaskforce.com/
 Author URI: https://www.wptaskforce.com
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 8.0.6
+Stable tag: 8.0.8
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,27 @@ Single Page with results:[wpcargo_trackform]
 3. Shipment Results
 
 == Changelog ==
+= 8.0.8 =
+* Compatibility: PHP 8.5 - shipment history no longer uses null as an array key when a history row has no date.
+* Compatibility: Package weight/volume calculations and package tables skip malformed package rows instead of throwing a TypeError.
+* Compatibility: Dimension settings fields no longer fatal when the saved option is not an array.
+* Code quality: Multiple-shipment tracking query now uses $wpdb->prepare() with inline SQL; resolved Plugin Check ERROR items (prepared SQL, CSV stream writes, Google Maps loader).
+
+= 8.0.7 =
+* Compatibility: Updated for PHP 8.4 / 8.5 deprecations. Bundled barcode/QR libraries updated (picqer/php-barcode-generator 3.3.1, chillerlan/php-qrcode 5.0.5, chillerlan/php-settings-container 3.3.0); removes PHP 8.4 implicit-nullable and PHP 8.5 imagedestroy() deprecations. CSV export passes the $escape argument required by PHP 8.4+.
+* Compatibility: Fixed PHP 8 TypeErrors/warnings (array_key_exists() on unset options, esc_html() on arrays, implode() on strings, undefined $wpcargo->agents property, missing array keys, division by zero in package volume).
+* Security: Shipment report CSV is now streamed as a download instead of being written to a public, guessable file in wp-admin that was never deleted.
+* Security: Report AJAX endpoints (save column choice, shipper-name search) now require a nonce and the manage_options capability; previously any logged-in user could use them.
+* Security: Invoice / waybill print pages check that the user can edit that specific shipment (closes an IDOR).
+* Security: Shipment save no longer writes protected ("_" prefixed) or WordPress core form fields as post meta, sanitizes nested arrays, and only lets the roles allowed in settings overwrite the shipment history.
+* Security: Fixed stored XSS in the Google Maps info window and in inline scripts (values are now JSON-encoded); escaped attributes in generated form fields; CSV cells are protected against spreadsheet formula injection.
+* Security: Settings now have sanitize callbacks; e-mail headers are protected against header injection.
+* Performance: Front-end CSS/JS is only loaded on pages that use a WPCargo shortcode (it was loaded on every page). Removed duplicate Bootstrap modules that were loaded on top of the full Bootstrap bundle. Font Awesome is no longer loaded by default (filter: wpcargo_enqueue_fontawesome).
+* Performance: Barcode/QR libraries load only when a code is generated; package settings, registered-shipper lists and shipper/receiver filters are computed once per request; the shipment list search no longer duplicates rows; the CSV export primes meta/term caches in batches.
+* Fixed: Account shortcode left an output buffer open for logged-out visitors; Custom Field account template query was missing SELECT; map settings saved latitude/longitude swapped; multi-track input capped at 50 numbers (filter: wpcargo_multi_track_limit).
+* Fixed: WordPress core plain-text e-mails (e.g. password reset) were forced to HTML; now only HTML messages without a Content-Type are sent as HTML (filter: wpcargo_auto_html_mail).
+* Cleanup: Removed unused files (source maps, unminified duplicates, unused jQuery UI theme, legacy font formats, dead logs.php).
+
 = 8.0.6 =
 * Security: Fixed an unauthenticated insecure direct object reference in the shipment details lookup. Guests can no longer request shipment records by ID, and logged-in users can only view shipments they are assigned to as shipper or receiver.
 * Security: Added nonce verification to the shipment details request.

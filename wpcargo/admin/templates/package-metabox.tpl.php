@@ -27,7 +27,7 @@
 						?>
 						<td>
 							<?php
-							$package_data = array_key_exists( $field_key, $data_value ) ? $data_value[$field_key] : '' ;
+							$package_data = ( is_array( $data_value ) && array_key_exists( $field_key, $data_value ) ) ? $data_value[$field_key] : '' ;
 							$package_data = is_array( $package_data ) ? implode(',', $package_data ) : $package_data;
 							echo wp_kses(wpcargo_field_generator( $field_value, $field_key, $package_data ), array(
 								'p' => array(
@@ -145,7 +145,7 @@ jQuery(document).ready(function ($) {
 			$(this).slideDown();
 		},
 		hide: function (deleteElement) {
-			if( confirm('<?php esc_html_e( 'Are you sure you want to delete this element?', 'wpcargo' ); ?>') ) {
+			if( confirm( <?php echo wp_json_encode( __( 'Are you sure you want to delete this element?', 'wpcargo' ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?> ) ) {
 				$(this).slideUp(deleteElement);
 			}
 		}

@@ -157,198 +157,193 @@ class WPC_Export{
 		$form_fields = apply_filters( 'ie_registered_fields', $wpcargo_meta_data );
 		return  $form_fields;
 	}
+	/**
+	 * Shows a notice after a report request. The CSV itself is streamed by
+	 * stream_export() on admin_init, before any HTML is sent.
+	 */
 	function wpc_export_request( ){
-		if ( isset( $_REQUEST['wpc_ie_nonce'] ) && wp_verify_nonce( $_REQUEST['wpc_ie_nonce'], 'wpc_import_ie_results_callback' ) ) {
+		if ( isset( $_GET['wpc_export_empty'] ) ) {
 			?>
-			<script type="text/javascript">
-				jQuery(document).ready(function($) {
-					$('body').append('<div class="wpcargo-loading">Loading...</div>');
-				});
-			</script>
+			<div class="notice notice-error"><p><?php esc_html_e( 'No Result Found!', 'wpcargo' ); ?></p></div>
 			<?php
-			$date_from 				= sanitize_text_field( $_REQUEST['date-from'] );
-			$date_to 				= strtotime( sanitize_text_field( $_REQUEST['date-to'] ) );
-			$meta_fields			= array();
-			$meta_fields_default	= array('ShipmentID', 'Shipment Title', 'Shipment Category');
-			$meta_fields_label		= array();
-			$meta_fields_key		= isset( $_REQUEST['meta-fields']) ? $_REQUEST['meta-fields'] : array();
-			$shipper_meta_query		= array();
-			$status_meta_query		= array();
-			$registered_shipper_query = array();
-			$form_fields			= $this->form_fields();
+		}
+	}
+	/**
+	 * Neutralise spreadsheet formulas (CSV/formula injection) in exported cells.
+	 */
+	protected function csv_cell( $value ) {
+		if ( is_array( $value ) || is_object( $value ) ) {
+			$value = $this->flatten( $value );
+		}
+		$value = (string) $value;
+		if ( '' !== $value && in_array( $value[0], array( '=', '+', '-', '@', "\t", "\r" ), true ) && ! is_numeric( $value ) ) {
+			$value = "'" . $value;
+		}
+		return $value;
+	}
+	protected function flatten( $value, $glue = ' | ' ) {
+		if ( ! is_array( $value ) && ! is_object( $value ) ) {
+			return (string) $value;
+		}
+		$parts = array();
+		foreach ( (array) $value as $item ) {
+			$item = $this->flatten( $item, ', ' );
+			if ( '' !== trim( $item ) ) {
+				$parts[] = $item;
+			}
+		}
+		return implode( $glue, $parts );
+	}
+	/**
+	 * Build the WP_Query arguments for a report request.
+	 */
+	protected function export_query_args( array $request ) {
+		$text = function( $key ) use ( $request ) {
+			return ( isset( $request[ $key ] ) && is_scalar( $request[ $key ] ) ) ? sanitize_text_field( wp_unslash( $request[ $key ] ) ) : '';
+		};
+		$meta_query = array();
+		if ( '' !== $text( 'search-shipper' ) ) {
+			$meta_query[] = array(
+				'key'     => apply_filters( 'wpc_report_search_shipper_name_metakey', 'wpcargo_shipper_name' ),
+				'value'   => $text( 'search-shipper' ),
+				'compare' => '=',
+			);
+		}
+		if ( '' !== $text( 'wpcargo_status' ) ) {
+			$meta_query[] = array(
+				'key'     => 'wpcargo_status',
+				'value'   => $text( 'wpcargo_status' ),
+				'compare' => '=',
+			);
+		}
+		if ( absint( $text( 'registered_shipper' ) ) ) {
+			$meta_query[] = array(
+				'key'     => 'registered_shipper',
+				'value'   => absint( $text( 'registered_shipper' ) ),
+				'compare' => '=',
+			);
+		}
+		$meta_query = apply_filters( 'wpc_ie_meta_query', $meta_query, $request );
 
-			//** Checked if meta field is not empty and add to defualt meta field
-			if( isset( $_REQUEST['meta-fields'] ) && !empty( $_REQUEST['meta-fields']) && !empty( $form_fields ) ){
-				foreach( $form_fields as $field ){
-					if( in_array( $field['meta_key'], $meta_fields_key ) ){
-						$meta_fields_label[$field['meta_key']] = esc_html( $field['label'] );
-						continue;
+		$date_query = array( 'inclusive' => true );
+		$date_from  = strtotime( $text( 'date-from' ) );
+		$date_to    = strtotime( $text( 'date-to' ) );
+		if ( $date_from ) {
+			$date_query['after'] = gmdate( 'Y-m-d', $date_from );
+		}
+		if ( $date_to ) {
+			$date_query['before'] = array(
+				'year'  => (int) gmdate( 'Y', $date_to ),
+				'month' => (int) gmdate( 'n', $date_to ),
+				'day'   => (int) gmdate( 'j', $date_to ),
+			);
+		}
+		$args = array(
+			'post_type'              => $this->post_type,
+			'post_status'            => 'publish',
+			'posts_per_page'         => -1,
+			'fields'                 => 'ids',
+			'no_found_rows'          => true,
+			'meta_query'             => $meta_query,
+			'date_query'             => array( $date_query ),
+		);
+		$categories = isset( $request['tax_input'][ $this->post_taxonomy ] ) ? (array) $request['tax_input'][ $this->post_taxonomy ] : array();
+		$categories = array_filter( array_map( 'absint', $categories ) );
+		if ( ! empty( $categories ) ) {
+			$args['tax_query'] = array(
+				array(
+					'taxonomy' => $this->post_taxonomy,
+					'field'    => 'term_id',
+					'terms'    => $categories,
+					'operator' => 'IN',
+				),
+			);
+		}
+		return $args;
+	}
+	/**
+	 * Stream the report straight to the browser as a CSV download.
+	 *
+	 * The old code wrote the CSV into the web root with a guessable name and never
+	 * deleted it, so anyone could download customer data later.
+	 */
+	public function stream_export() {
+		if ( ! isset( $_POST['wpc_ie_nonce'] ) || ! isset( $_GET['page'] ) || 'wpc-report-export' !== $_GET['page'] ) {
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You are not allowed to export shipments.', 'wpcargo' ), 403 );
+		}
+		check_admin_referer( 'wpc_import_ie_results_callback', 'wpc_ie_nonce' );
+
+		$request           = $_POST;
+		$form_fields       = $this->form_fields();
+		$meta_fields_key   = ( isset( $request['meta-fields'] ) && is_array( $request['meta-fields'] ) ) ? array_map( 'sanitize_text_field', wp_unslash( $request['meta-fields'] ) ) : array();
+		$meta_fields_label = array();
+		foreach ( $form_fields as $field ) {
+			if ( in_array( $field['meta_key'], $meta_fields_key, true ) ) {
+				$meta_fields_label[ $field['meta_key'] ] = wp_strip_all_tags( $field['label'] );
+			}
+		}
+		$meta_label = array_merge( array( 'ShipmentID', 'Shipment Title', 'Shipment Category' ), $meta_fields_label );
+
+		$shipment_ids = get_posts( $this->export_query_args( $request ) );
+		if ( empty( $shipment_ids ) ) {
+			wp_safe_redirect( add_query_arg( 'wpc_export_empty', 1, admin_url( 'edit.php?post_type=wpcargo_shipment&page=wpc-report-export' ) ) );
+			exit;
+		}
+
+		nocache_headers();
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="shipment-export-' . gmdate( 'Y-m-d-His' ) . '.csv"' );
+		header( 'X-Content-Type-Options: nosniff' );
+		$csv_file = fopen( 'php://output', 'w' );
+		// Streaming to php://output: WP_Filesystem cannot write to the response stream.
+		fwrite( $csv_file, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- UTF-8 BOM for Excel.
+
+		$wpc_hook_merge_header = apply_filters( 'wpc_hook_merge_export_header', array() );
+		$header_labels         = array_merge( $meta_label, ! empty( $wpc_hook_merge_header ) ? (array) $wpc_hook_merge_header : array() );
+		fputcsv( $csv_file, array_map( array( $this, 'csv_cell' ), $header_labels ), ',', '"', '' );
+
+		// Load meta and terms in batches instead of one query per field per shipment.
+		foreach ( array_chunk( $shipment_ids, 200 ) as $chunk ) {
+			update_meta_cache( 'post', $chunk );
+			update_object_term_cache( $chunk, $this->post_type );
+			foreach ( $chunk as $shipment_id ) {
+				$terms      = get_the_terms( $shipment_id, $this->post_taxonomy );
+				$excel_data = array(
+					$shipment_id,
+					get_the_title( $shipment_id ),
+					( $terms && ! is_wp_error( $terms ) ) ? implode( ', ', wp_list_pluck( $terms, 'name' ) ) : '',
+				);
+				foreach ( $meta_fields_label as $meta_field_key => $meta_field ) {
+					$meta = maybe_unserialize( get_post_meta( $shipment_id, $meta_field_key, true ) );
+					if ( 'wpcargo_shipments_update' === $meta_field_key && is_array( $meta ) ) {
+						$rows = array();
+						foreach ( $meta as $field_data ) {
+							if ( is_array( $field_data ) && ! empty( $field_data['date'] ) ) {
+								$rows[] = implode( ', ', array(
+									$field_data['date'] ?? '',
+									$field_data['time'] ?? '',
+									$field_data['location'] ?? '',
+									$field_data['status'] ?? '',
+									$field_data['remarks'] ?? '',
+								) );
+							}
+						}
+						$excel_data[] = implode( ' | ', $rows );
+					} else {
+						$excel_data[] = $this->flatten( $meta );
 					}
 				}
+				$wpc_hook_merge_fields = apply_filters( 'wpc_hook_merge_export_fields', array(), $shipment_id );
+				$row = array_merge( $excel_data, ! empty( $wpc_hook_merge_fields ) ? (array) $wpc_hook_merge_fields : array() );
+				fputcsv( $csv_file, array_map( array( $this, 'csv_cell' ), $row ), ',', '"', '' );
 			}
-			// Remove the Shipment Title metakey
-			// Already added in defualt meta keys
-			if ( ($key = array_search( 'shipment_title', $meta_fields_label)) !== false) {
-				unset($meta_fields_key[$key]);
-			}
-			//** Checked if meta field is not empty and add to defualt meta field
-			if( isset( $_REQUEST['search-shipper'] ) && !empty( $_REQUEST['search-shipper']) ){
-				$shipper_meta_query = array(
-					'key'			=> apply_filters( 'wpc_report_search_shipper_name_metakey', 'wpcargo_shipper_name' ),
-					'value' 		=> sanitize_text_field( $_REQUEST['search-shipper'] ),
-					'compare'		=> '=',
-				);
-			}
-			//** Checked if meta field is not empty and add to defualt meta field
-			if( isset( $_REQUEST['wpcargo_status'] ) && !empty( $_REQUEST['wpcargo_status']) ){
-				$status_meta_query = array(
-					'key'			=> 'wpcargo_status',
-					'value' 		=> sanitize_text_field( $_REQUEST['wpcargo_status'] ),
-					'compare'		=> '=',
-				);
-			}
-			if( isset( $_REQUEST['registered_shipper'] ) && !empty( $_REQUEST['registered_shipper']) ){
-				$registered_shipper_query = array(
-					'key'			=> 'registered_shipper',
-					'value' 		=> (int)sanitize_text_field( $_REQUEST['registered_shipper'] ),
-					'compare'		=> '=',
-				);
-			}
-			//** Merge Header Details for excel import
-			$meta_label = array_merge($meta_fields_default, $meta_fields_label);
-			$meta_query = array( $shipper_meta_query, $status_meta_query, $registered_shipper_query );
-			$meta_query = apply_filters( 'wpc_ie_meta_query', $meta_query, $_REQUEST );
-
-			if( isset( $_REQUEST['tax_input']['wpcargo_shipment_cat'] ) && !empty( $_REQUEST['tax_input']['wpcargo_shipment_cat'] ) ) {
-				$wpc_ie_args = array(
-					'post_type' 		=> $this->post_type,
-					'post_status' 		=> 'publish',
-					'posts_per_page' 	=> -1,
-					'meta_query' 		=> $meta_query,
-					'tax_query'			=> array(
-						array(
-							'taxonomy' 			=> $this->post_taxonomy,
-							'field' 			=> 'id',
-							'terms' 			=> sanitize_text_field( $_REQUEST['tax_input']['wpcargo_shipment_cat'] ),
-							'operator' 			=> 'IN'
-						)
-					),
-					'date_query' => array(
-						array(
-							'after'     => $date_from,
-							'before'    => array(
-								'year'  => date('Y', $date_to ),
-								'month' => date('n', $date_to ),
-								'day'   => date('j', $date_to ),
-							),
-						'inclusive' => true,
-						),
-					),
-				);
-			}else {
-				$wpc_ie_args = array(
-					'post_type' 		=> $this->post_type,
-					'post_status' 		=> 'publish',
-					'posts_per_page' 	=> -1,
-					'meta_query' 		=> $meta_query,
-					'date_query' => array(
-						array(
-							'after'     => $date_from,
-							'before'    => array(
-								'year'  => date('Y', $date_to ),
-								'month' => date('n', $date_to ),
-								'day'   => date('j', $date_to ),
-							),
-						'inclusive' => true,
-						),
-					),
-				);
-			}
-	
-			$filename_unique = "shipment-export-".time().".csv";
-			$csv_file = fopen($filename_unique, "w");
-			fprintf($csv_file, chr(0xEF).chr(0xBB).chr(0xBF));
-			$wpc_ie_query = new WP_Query( $wpc_ie_args );
-			if ( $wpc_ie_query->have_posts() ) :
-				$wpc_hook_merge_header = apply_filters( 'wpc_hook_merge_export_header', array());
-				$header_labels = array_merge($meta_label, !empty($wpc_hook_merge_header) ? $wpc_hook_merge_header : array());
-				fputcsv( $csv_file, $header_labels );
-				while ( $wpc_ie_query->have_posts() ) : $wpc_ie_query->the_post();
-					$excel_data 			= array();
-					$wpc_hook_merge_fields 	= array();
-					$field_id				= array();
-					$shipment_category = '';
-					$post_terms = wp_get_post_terms( get_the_ID(), $this->post_taxonomy );
-					$post_term_container = array();
-					if( !empty( $post_terms ) ) {
-						foreach( $post_terms as $post_term ){
-							$post_term_container[] = $post_term->name;
-						}
-						$shipment_category = implode(', ', $post_term_container);
-					}
-					$excel_data[] = get_the_ID();
-					$field_id[]   = get_the_ID();
-					$excel_data[] = get_the_title();
-					$excel_data[] = $shipment_category;
-					foreach( $meta_fields_label as $meta_field_key => $meta_field ) {
-						$wpcargo_post_meta = get_post_meta( get_the_ID(), $meta_field_key, TRUE);
-						if(is_array($wpcargo_post_meta)) {
-							foreach($wpcargo_post_meta as $meta_val) {
-								$excel_data[] = join(' | ', $meta_val);
-							}
-						}else{
-							$get_meta_fields = get_post_meta( get_the_ID(), $meta_field_key, TRUE);
-							if( is_serialized($get_meta_fields) && $meta_field_key == 'wpcargo_shipments_update' ) {
-								$unserialize_meta_fields = unserialize($get_meta_fields);
-								$get_field_data = array();
-								foreach($unserialize_meta_fields as $field_data) {
-									$get_fields[] = $field_data;
-									if(!empty($field_data['date'])) {
-										$get_field_data[] = $field_data['date']. ', ' .$field_data['time']. ', ' .$field_data['location']. ', ' .$field_data['status']. ', ' .$field_data['remarks'];
-									}
-								}
-								$excel_data[] = join(" | ", esc_html($get_field_data) );
-							}elseif( is_serialized($get_meta_fields) && $meta_field_key != 'wpcargo_shipments_update' ) {
-								$unser_meta_fields = unserialize($get_meta_fields);
-								$get_data_fields = array();
-								foreach($unser_meta_fields as $data_fields){
-									$get_data_fields[] = $data_fields;
-								}
-								if(count($get_data_fields) > 1){
-									$excel_data[] = join(" | ", esc_html($unser_meta_fields) );
-								}else{
-									$excel_data[] = $unser_meta_fields[0].' | ';
-								}
-							}else{
-								$excel_data[] = get_post_meta( get_the_ID(), $meta_field_key, TRUE);
-							}
-						}
-					}
-					$wpc_hook_merge_fields = apply_filters( 'wpc_hook_merge_export_fields', array(), get_the_ID() );
-					fputcsv( $csv_file, array_merge($excel_data, !empty($wpc_hook_merge_fields) ? $wpc_hook_merge_fields : array()) );
-				endwhile;
-				fclose($csv_file);
-				?>
-                <script>
-					jQuery(document).ready(function($) {
-						setTimeout(function(){
-							$('body .wpcargo-loading').remove();
-							window.location='<?php echo esc_html($filename_unique); ?>';
-						}, 3000);
-					});
-				</script>
-			<?php
-			else:
-			?>
-				<div class="notice notice-error"><p><?php esc_html_e( 'No Result Found!', 'wpcargo' ); ?></p></div>
-				<script>
-					jQuery(document).ready(function($) {
-						$('body .wpcargo-loading').remove();
-					});
-				</script>
-			<?php
-			endif;
-			wp_reset_postdata();
+			// Free memory between batches on large exports.
+			wp_cache_flush_runtime();
 		}
+		fclose( $csv_file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://output stream.
+		exit;
 	}
 }

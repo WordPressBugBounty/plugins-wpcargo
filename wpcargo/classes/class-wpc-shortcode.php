@@ -25,6 +25,7 @@ class WPCargo_Track_Form{
 				'show' => 1
 			), $atts );
 
+			WPCargo_Scripts::enqueue_assets();
 			ob_start();
 			do_action('wpcargo_before_track_result_form', 10);
 			$shipment_number = wpcargo_can_track_shipment( );
@@ -53,6 +54,7 @@ class WPCargo_Track_Form{
 			'show' => 1
 		), $atts );
 
+		WPCargo_Scripts::enqueue_assets( true );
 		ob_start();
 		do_action('wpcargo_before_track_result_form', 10);
 		$shipment_numbers = wpcargo_can_track_multiple_shipments( );
@@ -101,7 +103,7 @@ class WPCargo_Track_Form{
 	}
 	public function wpcargo_trackform_result_header_details_template( $shipment ){
 		global $wpdb, $wpcargo;
-		$shipment_id	= (int)esc_html($shipment->ID);
+		$shipment_id	= (int) $shipment->ID;
 		$tracknumber	= esc_html( $shipment->post_title );
 		$url_barcode	= $wpcargo->barcode_url( $shipment_id );
 		$template 		= wpcargo_include_template( 'result-form-header-details.tpl' );
@@ -110,22 +112,34 @@ class WPCargo_Track_Form{
 	// Account shortcode callback
 	public function account_shortcode_callback(){
 		global $wpdb, $wpcargo;
+		WPCargo_Scripts::enqueue_assets();
 		ob_start();
-		$get_results 	= $wpdb->get_results("SHOW TABLES LIKE '".$wpdb->prefix."wpcargo_custom_fields'");
-		$plugins 		= get_option ( 'active_plugins', array () );
 		if( !is_user_logged_in() ){
 			?>
-			<div class="wpcargo-login" style="width: 450px; margin: 0 auto;">
+			<div class="wpcargo-login" style="max-width: 450px; margin: 0 auto;">
 				<?php wp_login_form(); ?>
 			</div>
 			<?php
-			return false;
+			// The old code returned false here and left this output buffer open.
+			return ob_get_clean();
+		}
+		// Only check for the Custom Field add-on table when the add-on is active (was a SHOW TABLES query on every view).
+		$plugins 		= get_option ( 'active_plugins', array () );
+		$cf_active      = is_array( $plugins ) && in_array( 'wpcargo-custom-field-addons/wpcargo-custom-field.php', $plugins, true );
+		$get_results    = array();
+		if ( $cf_active ) {
+			$get_results = wp_cache_get( 'wpcargo_cf_table_exists', 'wpcargo' );
+			if ( false === $get_results ) {
+				$get_results = $wpdb->get_results( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix . 'wpcargo_custom_fields' ) ) );
+				wp_cache_set( 'wpcargo_cf_table_exists', $get_results, 'wpcargo', HOUR_IN_SECONDS );
+			}
 		}
 		$user_id			= get_current_user_id();
 		$user_info 			= get_userdata( $user_id );
 		$user_full_name		= $wpcargo->user_fullname( $user_id );
-		$shipment_sort 		= isset( $_GET['sort'] ) ? sanitize_text_field( $_GET['sort'] ) : 'all' ;
-		$paged				= ( get_query_var('paged')) ? get_query_var('paged') : 1;
+		$shipment_sort 		= isset( $_GET['sort'] ) ? sanitize_key( wp_unslash( $_GET['sort'] ) ) : 'all' ;
+		$shipment_sort 		= in_array( $shipment_sort, array( 'all', 'owned', 'receivable' ), true ) ? $shipment_sort : 'all';
+		$paged				= max( 1, (int) get_query_var('paged'), (int) get_query_var('page') );
 		$shipment_args = apply_filters( 'wpcargo_account_query', array(
 			'post_type' 		=> 'wpcargo_shipment',
 			'posts_per_page' 	=> 12,
@@ -146,7 +160,7 @@ class WPCargo_Track_Form{
 			), $shipment_sort
 		);
 		$shipment_query  	= new WP_Query($shipment_args);
-		if(!empty($get_results) && is_array($plugins) && in_array('wpcargo-custom-field-addons/wpcargo-custom-field.php', $plugins) ){
+		if( !empty($get_results) && $cf_active ){
 			$template = wpcargo_include_template( 'account-cf.tpl' );
 			require( $template );
 		}else{

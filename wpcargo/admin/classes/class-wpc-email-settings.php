@@ -88,7 +88,8 @@ class WPCargo_Email_Settings{
 		<br />
 		<p>Yours sincerely</p>
 		<p><a href="{site_url}">{site_name}</a></p>';
-		$mail_footer 		= !empty($options['wpcargo_mail_footer']) ? esc_html( $options['wpcargo_mail_footer'] ) : '<div class="wpc-contact-info" style="margin-top: 10px;">
+		$options 			= wp_parse_args( is_array( $options ) ? $options : array(), array( 'wpcargo_active_mail' => '', 'wpcargo_mail_subject' => '', 'wpcargo_mail_to' => '' ) );
+		$mail_footer 		= !empty($options['wpcargo_mail_footer']) ? $options['wpcargo_mail_footer'] : '<div class="wpc-contact-info" style="margin-top: 10px;">
 		<p>Your Address Here...</p>
 		<p>Email: <a href="mailto:{admin_email}">{admin_email}</a> - Web: <a href="{site_url}">{site_name}</a></p>
 		<p>Phone: <a href="tel:">Your Phone Number Here</a>, <a href="tel:">Your Phone Number Here</a></p>
@@ -118,21 +119,21 @@ class WPCargo_Email_Settings{
 	}
 	function register_wpcargo_mail_settings() {
 		//Register Client Email Settings
-		register_setting( 'wpcargo_mail_settings', 'wpcargo_mail_settings' );
-		register_setting( 'wpcargo_mail_settings', 'wpcargo_mail_domain' );
-		register_setting( 'wpcargo_mail_settings', 'wpcargo_mail_admin' );
-		register_setting( 'wpcargo_mail_settings', 'wpcargo_mail_status' );
-		register_setting( 'wpcargo_mail_settings', 'wpcargo_email_page_settings' );
-		register_setting( 'wpcargo_mail_settings', 'wpcargo_email_cc' );
-		register_setting( 'wpcargo_mail_settings', 'wpcargo_email_bcc' );
+		register_setting( 'wpcargo_mail_settings', 'wpcargo_mail_settings', array( 'sanitize_callback' => 'wpcargo_sanitize_mail_settings' ) );
+		register_setting( 'wpcargo_mail_settings', 'wpcargo_mail_domain', array( 'sanitize_callback' => 'wpcargo_sanitize_email_setting' ) );
+		register_setting( 'wpcargo_mail_settings', 'wpcargo_mail_admin', array( 'sanitize_callback' => 'wpcargo_sanitize_text_setting' ) );
+		register_setting( 'wpcargo_mail_settings', 'wpcargo_mail_status', array( 'sanitize_callback' => 'wpcargo_sanitize_text_setting' ) );
+		register_setting( 'wpcargo_mail_settings', 'wpcargo_email_page_settings', array( 'sanitize_callback' => 'wpcargo_sanitize_text_setting' ) );
+		register_setting( 'wpcargo_mail_settings', 'wpcargo_email_cc', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( 'wpcargo_mail_settings', 'wpcargo_email_bcc', array( 'sanitize_callback' => 'sanitize_text_field' ) );
 		//Register Admin Email Settings
-		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_active' );
-		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_status' );
-		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_domain' );
-		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_to' );
-		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_subject' );
-		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_body' );
-		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_footer' );
+		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_active', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_status', array( 'sanitize_callback' => 'wpcargo_sanitize_text_setting' ) );
+		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_domain', array( 'sanitize_callback' => 'wpcargo_sanitize_email_setting' ) );
+		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_to', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_subject', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_body', array( 'sanitize_callback' => 'wpcargo_sanitize_html_setting' ) );
+		register_setting( 'wpcargo_admin_mail_settings', 'wpcargo_admin_mail_footer', array( 'sanitize_callback' => 'wpcargo_sanitize_html_setting' ) );
 	}
 }
 new WPCargo_Email_Settings;

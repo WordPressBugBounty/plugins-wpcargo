@@ -14,7 +14,7 @@ class WPCargo_User{
 		$tzstring 		= get_option('timezone_string');
 		$check_zone_info = true;
 		// Remove old Etc mappings. Fallback to gmt_offset.
-		if ( false !== strpos($tzstring,'Etc/GMT') )
+		if ( false !== strpos( (string) $tzstring,'Etc/GMT') )
 			$tzstring = '';
 		if ( empty($tzstring) ) { // Create a UTC+- zone if no timezone string exists
 			$check_zone_info = false;
@@ -31,30 +31,19 @@ class WPCargo_User{
 	}	
 
 	function save_extra_profile_fields( $user_id ) {
+		// Core already verified the profile form nonce before these hooks run.
 		if ( !current_user_can( 'edit_user', $user_id ) ){
 			return false;
 		}
-		if( isset( $_POST['wpc_user_timezone'] ) ){
-			update_user_meta( $user_id, 'wpc_user_timezone', sanitize_text_field( $_POST['wpc_user_timezone'] ) );
+		$text_fields = array( 'wpc_user_timezone', 'business_reg', 'gst_account', 'min_notification', 'wpcargo_phone' );
+		foreach ( $text_fields as $field ) {
+			if ( isset( $_POST[ $field ] ) && is_scalar( $_POST[ $field ] ) ) {
+				update_user_meta( $user_id, $field, wp_slash( sanitize_text_field( wp_unslash( $_POST[ $field ] ) ) ) );
+			}
 		}
-		if( isset( $_POST['business_reg'] ) ){
-			update_user_meta( $user_id, 'business_reg', sanitize_text_field( $_POST['business_reg'] ) );
+		if( isset( $_POST['company_logo'] ) && is_scalar( $_POST['company_logo'] ) ){
+			update_user_meta( $user_id, 'company_logo', wp_slash( esc_url_raw( wp_unslash( $_POST['company_logo'] ) ) ) );
 		}
-		
-		if( isset( $_POST['gst_account'] ) ){
-			update_user_meta( $user_id, 'gst_account', sanitize_text_field( $_POST['gst_account'] ) );
-		}
-		
-		if( isset( $_POST['min_notification'] ) ){
-			update_user_meta( $user_id, 'min_notification', sanitize_text_field( $_POST['min_notification'] ) );
-		}
-		
-		if( isset( $_POST['wpcargo_phone'] ) ){
-			update_user_meta( $user_id, 'wpcargo_phone', sanitize_text_field( $_POST['wpcargo_phone'] ) );
-		}
-		if( isset( $_POST['company_logo'] ) ){
-			update_user_meta( $user_id, 'company_logo', sanitize_text_field( $_POST['company_logo'] ) );
-		}	
 	}
 }
 new WPCargo_User;

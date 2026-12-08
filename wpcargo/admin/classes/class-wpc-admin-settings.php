@@ -30,24 +30,35 @@ class WPCargo_Admin_Settings{
 	}
 	function register_wpcargo_option_settings() {
 		//register our settings
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_option_settings' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_restrict_duplicate' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_page_settings' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_label_header' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_user_timezone' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_title_numdigit' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_title_suffix' );
-		// register_setting( 'wpcargo_option_settings_group', 'woointeg_dim_divisor' );
-		// register_setting( 'wpcargo_option_settings_group', 'woointeg_dim_divisor_inc' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_tax' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_print_ffamily' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_print_fsize' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_print_barcode_height' );
-		register_setting( 'wpcargo_option_settings_group', 'wpcargo_print_barcode_width' );
+		$group = 'wpcargo_option_settings_group';
+		register_setting( $group, 'wpcargo_option_settings', array( 'sanitize_callback' => 'wpcargo_sanitize_general_settings' ) );
+		register_setting( $group, 'wpcargo_restrict_duplicate', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( $group, 'wpcargo_page_settings', array( 'sanitize_callback' => 'wpcargo_sanitize_text_setting' ) );
+		register_setting( $group, 'wpcargo_label_header', array( 'sanitize_callback' => 'wpcargo_sanitize_html_setting' ) );
+		register_setting( $group, 'wpcargo_user_timezone', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( $group, 'wpcargo_title_numdigit', array( 'sanitize_callback' => 'absint' ) );
+		register_setting( $group, 'wpcargo_title_suffix', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( $group, 'wpcargo_tax', array( 'sanitize_callback' => 'wpcargo_sanitize_number_setting' ) );
+		register_setting( $group, 'wpcargo_print_ffamily', array( 'sanitize_callback' => 'sanitize_key' ) );
+		register_setting( $group, 'wpcargo_print_fsize', array( 'sanitize_callback' => 'absint' ) );
+		register_setting( $group, 'wpcargo_print_barcode_height', array( 'sanitize_callback' => 'absint' ) );
+		register_setting( $group, 'wpcargo_print_barcode_width', array( 'sanitize_callback' => 'absint' ) );
 	}
 	public function add_settings_menu_callback() {
 		global $wpcargo;
-		$options 					= get_option('wpcargo_option_settings');
+		$options 					= wp_parse_args( wpcargo_general_settings(), array(
+			'settings_barcode_checkbox'       => '',
+			'settings_shipment_ship_logo'     => '',
+			'settings_shipment_status'        => '',
+			'wpcargo_base_color'              => '',
+			'wpcargo_edit_history_role'       => array(),
+			'wpcargo_email_agent'             => '',
+			'wpcargo_email_client'            => '',
+			'wpcargo_email_employee'          => '',
+			'wpcargo_invoice_display_history' => '',
+			'wpcargo_title_prefix'            => '',
+			'wpcargo_title_prefix_action'     => '',
+		) );
 		$page_options 				= get_option('wpcargo_page_settings');
 		$wpcargo_title_numdigit 	= $wpcargo->number_digit;
 		$wpcargo_title_suffix 		= $wpcargo->suffix;

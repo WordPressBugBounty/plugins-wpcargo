@@ -26,7 +26,7 @@
 						?>
 						<td class="package-data <?php echo esc_attr(wpcargo_to_slug($field_key)); ?>">
 							<?php 
-								$package_data = array_key_exists( $field_key, $data_value ) ? $data_value[$field_key] : '' ;
+								$package_data = ( is_array( $data_value ) && array_key_exists( $field_key, $data_value ) ) ? $data_value[$field_key] : '' ;
 								echo is_array( $package_data ) ? esc_html(implode(',', $package_data )) : esc_html( $package_data ); 
 							?>
 						</td>

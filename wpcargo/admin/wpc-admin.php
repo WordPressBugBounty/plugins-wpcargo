@@ -9,7 +9,6 @@ require_once( WPCARGO_PLUGIN_PATH.'admin/includes/functions.php' );
 require_once( WPCARGO_PLUGIN_PATH.'admin/includes/filters.php' );
 require_once( WPCARGO_PLUGIN_PATH.'admin/includes/ajax-handler.php' );
 require_once( WPCARGO_PLUGIN_PATH.'admin/includes/hooks.php' );
-// require_once( WPCARGO_PLUGIN_PATH.'admin/includes/logs.php' );
 require_once( WPCARGO_PLUGIN_PATH.'admin/classes/class-wpc-admin.php' );
 require_once( WPCARGO_PLUGIN_PATH.'admin/classes/class-wpc-admin-scripts.php' );
 require_once( WPCARGO_PLUGIN_PATH.'admin/classes/class-wpc-metabox.php' );
@@ -26,4 +25,4 @@ require_once( WPCARGO_PLUGIN_PATH.'admin/classes/class-wpc-admin-settings.php' )
 require_once( WPCARGO_PLUGIN_PATH.'admin/classes/class-wpc-email-settings.php' );
 //** Create post type
 require_once( WPCARGO_PLUGIN_PATH.'admin/classes/class-wpc-post-types.php' );
-require_once(WPCARGO_PLUGIN_PATH . 'admin/classes/class-wpcargo.php');
+require_once( WPCARGO_PLUGIN_PATH.'admin/classes/class-wpcargo.php' );

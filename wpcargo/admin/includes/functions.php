@@ -3,16 +3,26 @@ if (!defined('ABSPATH')) {
     exit; // Exit if accessed directly
 }
 
-use chillerlan\QRCode\{QRCode, QROptions};
-use chillerlan\QRCode\Output\QRGdImagePNG;
+use chillerlan\QRCode\QRCode;
 
-require_once WPCARGO_PLUGIN_PATH . 'lib/barcode-generator/vendor/autoload.php';
+/**
+ * Load the bundled barcode / QR code libraries only when they are needed
+ * (they used to be loaded on every single request).
+ */
+function wpcargo_load_code_libraries()
+{
+    static $loaded = false;
+    if (! $loaded) {
+        require_once WPCARGO_PLUGIN_PATH . 'lib/barcode-generator/vendor/autoload.php';
+        $loaded = true;
+    }
+}
 
 function is_wpcargo_client()
 {
     $current_user = wp_get_current_user();
-    $roles           =  $current_user->roles;
-    if (in_array('wpcargo_client', $roles)) {
+    $roles           =  (array) $current_user->roles;
+    if (in_array('wpcargo_client', $roles, true)) {
         return true;
     }
     return false;
@@ -45,27 +55,24 @@ function wpcargo_admin_include_template($file_name, $shipment)
 }
 function wpcargo_can_track_shipment()
 {
-    $shipment_number = isset($_REQUEST[wpcargo_track_meta()]) ? sanitize_text_field(urldecode($_REQUEST[wpcargo_track_meta()])) : null;
+    $key             = wpcargo_track_meta();
+    $shipment_number = (isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key])) ? sanitize_text_field(urldecode(wp_unslash((string) $_REQUEST[$key]))) : null;
     return apply_filters('wpcargo_can_track_shipment', $shipment_number);
 }
 
 function wpcargo_can_track_multiple_shipments()
 {
 
-    $shipment_numbers = isset($_REQUEST[wpcargo_track_meta()]) ? sanitize_text_field(urldecode($_REQUEST[wpcargo_track_meta()])) : null;
+    $key              = wpcargo_track_meta();
+    $shipment_numbers = (isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key])) ? sanitize_text_field(urldecode(wp_unslash((string) $_REQUEST[$key]))) : null;
 
-    if ($shipment_numbers == null) {
+    if ($shipment_numbers === null || $shipment_numbers === '') {
         return null;
     }
 
-    $shipment_numbers = explode(',', $shipment_numbers);
-
-    if (count($shipment_numbers) > 0) {
-
-        for ($i = 0; $i < count($shipment_numbers); $i++) {
-            $shipment_numbers[$i] = trim($shipment_numbers[$i]);
-        }
-    }
+    // Trim, drop empties/duplicates and cap the number of lookups per request.
+    $shipment_numbers = array_values(array_unique(array_filter(array_map('trim', explode(',', $shipment_numbers)), 'strlen')));
+    $shipment_numbers = array_slice($shipment_numbers, 0, (int) apply_filters('wpcargo_multi_track_limit', 50));
 
     return apply_filters('wpcargo_can_track_multiple_shipments', $shipment_numbers);
 }
@@ -80,7 +87,7 @@ function wpcargo_trackform_shipment_number($shipment_number)
 
     global $wpdb;
     $shipment_number = sanitize_text_field($shipment_number);
-    $results = $wpdb->get_var($wpdb->prepare("SELECT `ID` FROM `{$wpdb->prefix}posts` WHERE post_title = %s AND `post_status` = 'publish' AND `post_type` = 'wpcargo_shipment' LIMIT 1", $shipment_number));
+    $results = $wpdb->get_var($wpdb->prepare("SELECT `ID` FROM `{$wpdb->posts}` WHERE post_title = %s AND `post_status` = 'publish' AND `post_type` = 'wpcargo_shipment' LIMIT 1", $shipment_number));
     return $results;
 }
 
@@ -102,18 +109,13 @@ function wpcargo_trackform_multiple_shipment_numbers( $shipment_numbers ) {
 		return array();
 	}
 
-	// Generate: %s, %s, %s
-	$placeholders = implode( ', ', array_fill( 0, count( $shipment_numbers ), '%s' ) );
+	$shipment_numbers = array_values( $shipment_numbers );
 
-	$sql = "
-		SELECT ID
-		FROM {$wpdb->posts}
-		WHERE post_title IN ( {$placeholders} )
-		AND post_status = 'publish'
-		AND post_type = 'wpcargo_shipment'
-	";
-
-	$sql = $wpdb->prepare( $sql, $shipment_numbers );
+	// Query written inline so $wpdb->prepare() can be verified; one %s placeholder per shipment number.
+	$sql = $wpdb->prepare(
+		"SELECT ID FROM {$wpdb->posts} WHERE post_title IN ( " . implode( ', ', array_fill( 0, count( $shipment_numbers ), '%s' ) ) . " ) AND post_status = 'publish' AND post_type = 'wpcargo_shipment'",
+		$shipment_numbers
+	);
 
 	$sql = apply_filters(
 		'wpcargo_trackform_multiple_shipment_numbers_query',
@@ -121,42 +123,59 @@ function wpcargo_trackform_multiple_shipment_numbers( $shipment_numbers ) {
 		$shipment_numbers
 	);
 
-	return $wpdb->get_results( $sql, ARRAY_A );
+	if ( ! is_string( $sql ) || '' === $sql ) {
+		return array();
+	}
+
+	// $sql was built with $wpdb->prepare() above; the filter is kept for add-on compatibility.
+	return $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 }
 
 function wpcargo_get_postmeta($post_id = '', $metakey = '', $type = '')
 {
-    global $wpcargo;
     $result = '';
-    if (!empty($post_id) && !empty($metakey)) {
-        $result  = maybe_unserialize(esc_html(get_post_meta($post_id, $metakey, true)));
-        if (is_array($result)) {
-            $result = array_filter(array_map('trim', $result));
-            if (!empty($result)) {
-                $result = implode(', ', $result);
-            }
-            if ($type == 'url') {
-                $url_data = array_values(maybe_unserialize(get_post_meta($post_id, $metakey, true)));
-                $target   = count($url_data) > 2 ? '_blank' : '';
-                $url      = $url_data[1] ? $url_data[1] : '#';
-                $label    = $url_data[0];
-                $result   = '<a href="' . esc_url($url) . '" target="' . $target . '">' . esc_html($label) . '</a>';
-            }
-        }
+    if (empty($post_id) || empty($metakey)) {
+        return $result;
     }
-    return $result;
+    $raw = maybe_unserialize(get_post_meta($post_id, $metakey, true));
+    if (! is_array($raw)) {
+        return esc_html((string) $raw);
+    }
+    if ($type == 'url') {
+        $url_data = array_values($raw);
+        $target   = count($url_data) > 2 ? '_blank' : '';
+        $url      = ! empty($url_data[1]) ? $url_data[1] : '#';
+        $label    = isset($url_data[0]) ? $url_data[0] : '';
+        return '<a href="' . esc_url($url) . '" target="' . esc_attr($target) . '">' . esc_html($label) . '</a>';
+    }
+    $flat = array();
+    array_walk_recursive($raw, function ($value) use (&$flat) {
+        if (is_scalar($value) && trim((string) $value) !== '') {
+            $flat[] = esc_html(trim((string) $value));
+        }
+    });
+    return implode(', ', $flat);
+}
+/**
+ * Make a value safe to place inside a quoted CSS string (e.g. content: "...").
+ */
+function wpcargo_css_string($value)
+{
+    return trim(preg_replace('/[\\\\"\'<>\r\n]+/', ' ', wp_strip_all_tags((string) $value)));
 }
 function wpcargo_to_slug($string = '')
 {
-    $string = strtolower(preg_replace('/\s+/', '_', trim($string)));
+    $string = strtolower(preg_replace('/\s+/', '_', trim((string) $string)));
     return substr(preg_replace('/[^A-Za-z0-9_\-]/', '', $string), 0, 60);
 }
 function wpcargo_html_value($string, $htmltag = 'span', $attr = 'class')
 {
-    $string    = trim($string);
+    $string    = trim((string) $string);
+    $htmltag   = tag_escape($htmltag);
+    $attr      = preg_replace('/[^a-z0-9_-]/i', '', (string) $attr);
     $attrvalue = strtolower(str_replace(" ", '-', $string));
     $attrvalue = preg_replace("/[^A-Za-z0-9 -]/", '', $attrvalue);
-    return '<' . $htmltag . ' ' . $attr . ' ="' . $attrvalue . '" >' . $string . '</' . $htmltag . '>';
+    return '<' . $htmltag . ' ' . $attr . '="' . esc_attr($attrvalue) . '">' . esc_html($string) . '</' . $htmltag . '>';
 }
 function wpcargo_user_roles_list()
 {
@@ -173,7 +192,10 @@ function wpcargo_user_roles_list()
 function wpcargo_has_registered_shipper()
 {
     global $wpdb;
-    $result = $wpdb->get_col($wpdb->prepare("SELECT tbl2.meta_value FROM `{$wpdb->prefix}posts` AS tbl1 INNER JOIN `{$wpdb->prefix}postmeta` AS tbl2 ON tbl1.ID = tbl2.post_id WHERE tbl1.post_status = 'publish' AND tbl1.post_type = 'wpcargo_shipment' AND tbl2.meta_key = %s AND ( tbl2.meta_value IS NOT NULL AND tbl2.meta_value <> '' ) GROUP BY tbl2.meta_value", 'registered_shipper'));
+    static $result = null; // Called several times per admin list screen.
+    if (null === $result) {
+        $result = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT tbl2.meta_value FROM `{$wpdb->posts}` AS tbl1 INNER JOIN `{$wpdb->postmeta}` AS tbl2 ON tbl1.ID = tbl2.post_id WHERE tbl1.post_status = 'publish' AND tbl1.post_type = 'wpcargo_shipment' AND tbl2.meta_key = %s AND tbl2.meta_value <> ''", 'registered_shipper'));
+    }
     return $result;
 }
 function wpcargo_print_fonts()
@@ -250,47 +272,44 @@ function wpcargo_set_status()
 
 function wpcargo_field_generator($field_data, $field_meta, $value = '', $class = '')
 {
-    $value = esc_html($value);
-    $required = $field_data['required'] == 'true' ? 'required' : '';
-    if ($field_data['field'] == 'textarea') {
-        $field = '<textarea id="' . $field_meta . '" class="' . $class . '" name="' . $field_meta . '" ' . $required . '>' . $value . '</textarea>';
-    } elseif ($field_data['field'] == 'select') {
-        $field = '<select id="' . $field_meta . '" class="' . $class . '" name="' . $field_meta . '" ' . $required . '>';
+    $value      = is_array($value) ? $value : esc_html((string) $value);
+    $required   = (isset($field_data['required']) && ($field_data['required'] === true || $field_data['required'] === 'true')) ? 'required' : '';
+    $type       = isset($field_data['field']) ? $field_data['field'] : 'text';
+    $options    = ! empty($field_data['options']) ? (array) $field_data['options'] : array();
+    $id_attr    = esc_attr($field_meta);
+    $class_attr = esc_attr($class);
+    $field      = '';
+    if ($type == 'textarea') {
+        $field = '<textarea id="' . $id_attr . '" class="' . $class_attr . '" name="' . $id_attr . '" ' . $required . '>' . (is_array($value) ? '' : $value) . '</textarea>';
+    } elseif ($type == 'select') {
+        $field = '<select id="' . $id_attr . '" class="' . $class_attr . '" name="' . $id_attr . '" ' . $required . '>';
         $field .= '<option value="">' . esc_html__('-- Select Type --', 'wpcargo') . '</option>';
-        if (!empty($field_data['options'])) {
-            foreach ($field_data['options'] as $_value) {
-                $_value = esc_html($_value);
-                $field .= '<option value="' . trim($_value) . '" ' . selected($value, trim(esc_html($_value)), false) . '>' . trim($_value) . '</option>';
-            }
+        foreach ($options as $_value) {
+            $_value = trim(esc_html((string) $_value));
+            $field .= '<option value="' . esc_attr($_value) . '" ' . selected($value, $_value, false) . '>' . $_value . '</option>';
         }
         $field .= '</select>';
-    } elseif ($field_data['field'] == 'radio') {
-        if (!empty($field_data['options'])) {
-            $field      = '';
-            foreach ($field_data['options'] as $_value) {
-                $_value = esc_html($_value);
-                $checked    = $value == $_value ? 'checked' : '';
-                $field .= '<p><input class="' . $class . '" id="' . $field_meta . '_' . $_value . '" type="' . $field_data['field'] . '" name="' . $field_meta . '" value="' . $_value . '" ' . $checked . ' ' . $required . '>';
-                $field .= '<label for="' . $field_meta . '_' . $_value . '">' . $_value . '</label></p>';
-            }
+    } elseif ($type == 'radio') {
+        foreach ($options as $_value) {
+            $_value  = esc_html((string) $_value);
+            $checked = $value == $_value ? 'checked' : '';
+            $field .= '<p><input class="' . $class_attr . '" id="' . esc_attr($field_meta . '_' . $_value) . '" type="radio" name="' . $id_attr . '" value="' . esc_attr($_value) . '" ' . $checked . ' ' . $required . '>';
+            $field .= '<label for="' . esc_attr($field_meta . '_' . $_value) . '">' . $_value . '</label></p>';
         }
-    } elseif ($field_data['field'] == 'checkbox') {
+    } elseif ($type == 'checkbox') {
         if (empty($value)) {
             $value = array();
         } else {
             $value = is_array($value) ? $value : array_map('trim', explode(",", $value));
         }
-        if (!empty($field_data['options'])) {
-            $field = '';
-            foreach ($field_data['options'] as $_value) {
-                $_value     = esc_html($_value);
-                $checked    = in_array($_value, $value) ? 'checked' : '';
-                $field .= '<p><input class="' . $class . '" id="' . $field_meta . '_' . $_value . '" type="' . $field_data['field'] . '" name="' . $field_meta . '" value="' . $_value . '" ' . $checked . ' ' . $required . '>';
-                $field .= '<label for="' . $field_meta . '_' . $_value . '">' . $_value . '</label></p>';
-            }
+        foreach ($options as $_value) {
+            $_value  = esc_html((string) $_value);
+            $checked = in_array($_value, $value) ? 'checked' : '';
+            $field .= '<p><input class="' . $class_attr . '" id="' . esc_attr($field_meta . '_' . $_value) . '" type="checkbox" name="' . $id_attr . '" value="' . esc_attr($_value) . '" ' . $checked . ' ' . $required . '>';
+            $field .= '<label for="' . esc_attr($field_meta . '_' . $_value) . '">' . $_value . '</label></p>';
         }
     } else {
-        $field = '<input id="' . $field_meta . '" class="' . $class . '" type="' . $field_data['field'] . '" name="' . $field_meta . '" value="' . $value . '" ' . $required . '>';
+        $field = '<input id="' . $id_attr . '" class="' . $class_attr . '" type="' . esc_attr($type) . '" name="' . $id_attr . '" value="' . (is_array($value) ? '' : $value) . '" ' . $required . '>';
     }
     return apply_filters('wpcargo_field_generator_' . $field_meta, $field, $field_data, $field_meta, $value, $class);
 }
@@ -407,6 +426,26 @@ function wpcargo_email_body_container($email_body = '', $email_footer = '')
     $output = ob_get_clean();
     return $output;
 }
+/**
+ * Strip characters that could be used to inject extra mail headers.
+ */
+function wpcargo_mail_header_value($value)
+{
+    return trim(str_replace(array("\r", "\n", "%0a", "%0d", "%0A", "%0D"), '', (string) $value));
+}
+/**
+ * Build the "From:" header from a site name and an address.
+ */
+function wpcargo_mail_from_header($address)
+{
+    $address = sanitize_email($address);
+    if (! is_email($address)) {
+        $address = get_option('admin_email');
+    }
+    $name = wpcargo_mail_header_value(wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES));
+    $name = str_replace(array('<', '>', '"'), '', $name);
+    return 'From: ' . $name . ' <' . $address . '>';
+}
 function wpcargo_send_email_notificatio($post_id, $status = '')
 {
     wpcargo_client_mail_notification($post_id, $status);
@@ -415,31 +454,29 @@ function wpcargo_send_email_notificatio($post_id, $status = '')
 function wpcargo_client_mail_notification($post_id, $status = '')
 {
     global $wpcargo;
-    $wpcargo_mail_domain = !empty(trim(get_option('wpcargo_mail_domain'))) ? get_option('wpcargo_mail_domain') : get_option('admin_email');
+    $wpcargo_mail_domain = !empty(trim((string) get_option('wpcargo_mail_domain'))) ? get_option('wpcargo_mail_domain') : get_option('admin_email');
     if ($wpcargo->client_mail_active) {
-        $old_status     = get_post_meta($post_id, 'wpcargo_status', true);
         $str_find       = array_keys(wpcargo_email_shortcodes_list());
         $str_replce     = wpcargo_email_replace_shortcodes_list($post_id);
         $mail_content   = $wpcargo->client_mail_body;
         $mail_footer    = $wpcargo->client_mail_footer;
         $headers        = array('Content-Type: text/html; charset=UTF-8');
         $attachments    = apply_filters('wpcargo_client_email_attachments', $post_id, $status);
-        $headers[]      = 'From: ' . get_bloginfo('name') . ' <' . $wpcargo_mail_domain . '>';
+        $attachments    = is_array($attachments) ? $attachments : array();
+        $headers[]      = wpcargo_mail_from_header($wpcargo_mail_domain);
         if ($wpcargo->mail_cc) {
-            $headers[]      = 'cc: ' . str_replace($str_find, $str_replce, $wpcargo->mail_cc) . "\r\n";
+            $headers[]  = 'Cc: ' . wpcargo_mail_header_value(str_replace($str_find, $str_replce, $wpcargo->mail_cc));
         }
         if ($wpcargo->mail_bcc) {
-            $headers[]      = 'Bcc: ' . str_replace($str_find, $str_replce, $wpcargo->mail_bcc) . "\r\n";
+            $headers[]  = 'Bcc: ' . wpcargo_mail_header_value(str_replace($str_find, $str_replce, $wpcargo->mail_bcc));
         }
-        $subject        = str_replace($str_find, $str_replce, $wpcargo->client_mail_subject);
-        $recipients     = str_replace($str_find, $str_replce, $wpcargo->client_mail_to);
+        $subject        = wpcargo_mail_header_value(wp_specialchars_decode(str_replace($str_find, $str_replce, $wpcargo->client_mail_subject), ENT_QUOTES));
+        $recipients     = wpcargo_mail_header_value(str_replace($str_find, $str_replce, $wpcargo->client_mail_to));
         $send_to        = apply_filters('wpcargo_client_email_recipients',  $recipients, $post_id, $status);
         $message        = str_replace($str_find, $str_replce, wpcargo_email_body_container($mail_content, $mail_footer));
         $message        = apply_filters('wpcargo_client_mail_notification_message', $message, $post_id);
         if (!empty($send_to)) {
-            if (empty($wpcargo->mail_status)) {
-                wp_mail($send_to, $subject, nl2br($message), $headers, $attachments);
-            } elseif (!empty($wpcargo->mail_status) && in_array($status, $wpcargo->mail_status)) {
+            if (empty($wpcargo->mail_status) || in_array($status, $wpcargo->mail_status)) {
                 wp_mail($send_to, $subject, nl2br($message), $headers, $attachments);
             }
         }
@@ -449,7 +486,7 @@ function wpcargo_client_mail_notification($post_id, $status = '')
 function wpcargo_admin_mail_notification($post_id, $status = '')
 {
     global $wpcargo;
-    $wpcargo_mail_domain = !empty(trim(get_option('wpcargo_admin_mail_domain'))) ? get_option('wpcargo_admin_mail_domain') : get_option('admin_email');
+    $wpcargo_mail_domain = !empty(trim((string) get_option('wpcargo_admin_mail_domain'))) ? get_option('wpcargo_admin_mail_domain') : get_option('admin_email');
     if ($wpcargo->admin_mail_active) {
         $str_find       = array_keys(wpcargo_email_shortcodes_list());
         $str_replce     = wpcargo_email_replace_shortcodes_list($post_id);
@@ -457,17 +494,16 @@ function wpcargo_admin_mail_notification($post_id, $status = '')
         $mail_footer    = $wpcargo->admin_mail_footer;
         $headers        = array('Content-Type: text/html; charset=UTF-8');
         $attachments    = apply_filters('wpcargo_client_email_attachments', $post_id, $status);
-        $headers[]      = 'From: ' . get_bloginfo('name') . ' <' . $wpcargo_mail_domain . '>';
-        $subject        = str_replace($str_find, $str_replce, $wpcargo->admin_mail_subject);
-        $recipients     = str_replace($str_find, $str_replce, $wpcargo->admin_mail_to);
+        $attachments    = is_array($attachments) ? $attachments : array();
+        $headers[]      = wpcargo_mail_from_header($wpcargo_mail_domain);
+        $subject        = wpcargo_mail_header_value(wp_specialchars_decode(str_replace($str_find, $str_replce, $wpcargo->admin_mail_subject), ENT_QUOTES));
+        $recipients     = wpcargo_mail_header_value(str_replace($str_find, $str_replce, $wpcargo->admin_mail_to));
         $send_to        = apply_filters('wpcargo_admin_email_recipients',  $recipients, $post_id, $status);
         $message        = str_replace($str_find, $str_replce, wpcargo_email_body_container($mail_content, $mail_footer));
         $message        = apply_filters('wpcargo_admin_mail_notification_message', $message, $post_id);
         if (!empty($send_to)) {
-            if (empty($wpcargo->admin_mail_status)) {
-                $wp_mail = wp_mail($send_to, $subject, nl2br($message), $headers, $attachments);
-            } elseif (!empty($wpcargo->admin_mail_status) && in_array($status, $wpcargo->admin_mail_status)) {
-                $wp_mail = wp_mail($send_to, $subject, nl2br($message), $headers, $attachments);
+            if (empty($wpcargo->admin_mail_status) || in_array($status, $wpcargo->admin_mail_status)) {
+                wp_mail($send_to, $subject, nl2br($message), $headers, $attachments);
             }
         }
         do_action('wpcargo_after_admin_mail_notification', $post_id);
@@ -489,12 +525,15 @@ function wpcargo_pagination($args = array())
     );
     $args['range'] = (int) $args['range'] - 1;
     if (!$args['custom_query'])
-        $args['custom_query'] = @$GLOBALS['wp_query'];
+        $args['custom_query'] = isset($GLOBALS['wp_query']) ? $GLOBALS['wp_query'] : null;
+    if (! is_object($args['custom_query']))
+        return FALSE;
 
 
     $count = (int) $args['custom_query']->max_num_pages;
     $page  = intval(get_query_var('paged'));
-    $ceil  = ceil($args['range'] / 2);
+    $ceil  = (int) ceil($args['range'] / 2);
+    $min   = $max = 0;
     if ($count <= 1)
         return FALSE;
     if (!$page)
@@ -552,8 +591,77 @@ if (!function_exists('wpcargo_country_list')) {
 }
 function wpcargo_map_script($callback)
 {
-    $shmap_api = get_option('shmap_api');
-    return '<script async defer src="https://maps.googleapis.com/maps/api/js?libraries=geometry,places,visualization&key=' . $shmap_api . '&callback=' . $callback . '"></script>';
+    $src = add_query_arg(array(
+        'libraries' => 'geometry,places,visualization',
+        'key'       => rawurlencode(trim((string) get_option('shmap_api'))),
+        'callback'  => rawurlencode(preg_replace('/[^A-Za-z0-9_.]/', '', (string) $callback)),
+        'loading'   => 'async',
+    ), 'https://maps.googleapis.com/maps/api/js');
+    // Google Maps loader needs async + a JS callback in the URL; it is printed inline where the map renders.
+    return '<script async defer src="' . esc_url($src) . '"></script>'; // phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedScript
+}
+/**
+ * Settings sanitizers (used by register_setting()).
+ */
+function wpcargo_sanitize_html_setting($value)
+{
+    if (is_array($value)) {
+        return array_map('wpcargo_sanitize_html_setting', $value);
+    }
+    // Same rule WordPress uses for posts: only users with unfiltered_html may save raw HTML.
+    return current_user_can('unfiltered_html') ? (string) $value : wp_kses_post((string) $value);
+}
+function wpcargo_sanitize_text_setting($value)
+{
+    return is_array($value) ? map_deep($value, 'sanitize_textarea_field') : sanitize_textarea_field((string) $value);
+}
+function wpcargo_sanitize_general_settings($value)
+{
+    if (! is_array($value)) {
+        return array();
+    }
+    $value = wpcargo_sanitize_text_setting($value);
+    if (isset($value['wpcargo_base_color'])) {
+        $value['wpcargo_base_color'] = (string) sanitize_hex_color($value['wpcargo_base_color']);
+    }
+    if (isset($value['settings_shipment_ship_logo'])) {
+        $value['settings_shipment_ship_logo'] = esc_url_raw($value['settings_shipment_ship_logo']);
+    }
+    if (isset($value['wpcargo_tax']) && '' !== $value['wpcargo_tax']) {
+        $value['wpcargo_tax'] = (string) floatval($value['wpcargo_tax']);
+    }
+    return $value;
+}
+function wpcargo_sanitize_mail_settings($value)
+{
+    if (! is_array($value)) {
+        return array();
+    }
+    foreach ($value as $key => $item) {
+        $value[$key] = in_array($key, array('wpcargo_mail_message', 'wpcargo_mail_footer'), true)
+            ? wpcargo_sanitize_html_setting($item)
+            : wpcargo_sanitize_text_setting($item);
+    }
+    return $value;
+}
+function wpcargo_sanitize_email_setting($value)
+{
+    $value = sanitize_email((string) $value);
+    return is_email($value) ? $value : '';
+}
+function wpcargo_sanitize_number_setting($value)
+{
+    $value = trim((string) $value);
+    return is_numeric($value) ? $value : '';
+}
+/**
+ * The brand colour from General Settings, validated as a hex colour.
+ */
+function wpcargo_base_color()
+{
+    $options = wpcargo_general_settings();
+    $color   = ! empty($options['wpcargo_base_color']) ? sanitize_hex_color((string) $options['wpcargo_base_color']) : '';
+    return $color ? $color : '#00A924';
 }
 function wpcargo_brand_name()
 {
@@ -688,7 +796,7 @@ function wpcargo_default_shipment_info()
         'wpcargo_pickup_time_picker'    => esc_html__('Pickup Time', 'wpcargo'),
         'wpcargo_expected_delivery_date_picker' => esc_html__('Expected Delivery Date', 'wpcargo'),
     );
-    return apply_filters('wpcargo_default_shipment_info', $history_fields);
+    return apply_filters('wpcargo_default_shipment_info', $shipment_info);
 }
 function wpcargo_assign_shipment_email($post_id, $user_id, $designation)
 {
@@ -700,12 +808,12 @@ function wpcargo_assign_shipment_email($post_id, $user_id, $designation)
     }
     $str_find       = array_keys(wpcargo_email_shortcodes_list());
     $str_replce     = wpcargo_email_replace_shortcodes_list($post_id);
-    $wpcargo_mail_domain = !empty(trim(get_option('wpcargo_admin_mail_domain'))) ? get_option('wpcargo_admin_mail_domain') : get_option('admin_email');
+    $wpcargo_mail_domain = !empty(trim((string) get_option('wpcargo_admin_mail_domain'))) ? get_option('wpcargo_admin_mail_domain') : get_option('admin_email');
 
     $user_email = apply_filters('wpcargo_assign_email_recipients', $user_info->user_email, $post_id, $user_id, $designation);
 
     $headers        = array('Content-Type: text/html; charset=UTF-8');
-    $headers[]      = esc_html__('From: ', 'wpcargo') . get_bloginfo('name') . ' <' . $wpcargo_mail_domain . '>';
+    $headers[]      = wpcargo_mail_from_header($wpcargo_mail_domain);
     $mail_footer    = $wpcargo->client_mail_footer;
     ob_start();
 ?>
@@ -715,26 +823,29 @@ function wpcargo_assign_shipment_email($post_id, $user_id, $designation)
     $mail_content   = ob_get_clean();
     $mail_content   = apply_filters('wpcargo_assign_mail_content', $mail_content, $post_id, $user_id, $designation);
     $message        = str_replace($str_find, $str_replce, wpcargo_email_body_container($mail_content, $mail_footer));
-    $subject        = esc_html__('Assign Shipment Notification', 'wpcargo') . ' [' . $designation . ']';
+    $subject        = wpcargo_mail_header_value(__('Assign Shipment Notification', 'wpcargo') . ' [' . $designation . ']');
     wp_mail($user_email, $subject, $message, $headers);
 }
-function wpc_can_send_email_agent()
+function wpcargo_general_settings()
 {
     $gen_settings = get_option('wpcargo_option_settings');
-    $email_agent = !array_key_exists('wpcargo_email_agent', $gen_settings) ? true : false;
-    return $email_agent;
+    return is_array($gen_settings) ? $gen_settings : array();
+}
+// The settings checkboxes are "Disable email for …", so a non-empty value means disabled.
+function wpc_can_send_email_agent()
+{
+    $settings = wpcargo_general_settings();
+    return empty($settings['wpcargo_email_agent']);
 }
 function wpc_can_send_email_employee()
 {
-    $gen_settings = get_option('wpcargo_option_settings');
-    $email_employee = !array_key_exists('wpcargo_email_employee', $gen_settings) ? true : false;
-    return $email_employee;
+    $settings = wpcargo_general_settings();
+    return empty($settings['wpcargo_email_employee']);
 }
 function wpc_can_send_email_client()
 {
-    $gen_settings = get_option('wpcargo_option_settings');
-    $email_client = !array_key_exists('wpcargo_email_client', $gen_settings) ? true : false;
-    return $email_client;
+    $settings = wpcargo_general_settings();
+    return empty($settings['wpcargo_email_client']);
 }
 function wpcargo_history_order($history)
 {
@@ -749,18 +860,20 @@ function wpcargo_history_order($history)
     $sort_by_time   = array();
     $has_date       = true;
     $has_time       = true;
+    $history        = array_values(array_filter($history, 'is_array'));
     usort($history, function ($date_a, $date_b) {
-        if (!array_key_exists('date', $date_a)) {
-            return $date_a;
+        if (!array_key_exists('date', $date_a) || !array_key_exists('date', $date_b)) {
+            return 0;
         }
-        return apply_filters('wpcargo_history_order', strcmp($date_a["date"], $date_b["date"]));
+        return (int) apply_filters('wpcargo_history_order', strcmp((string) $date_a["date"], (string) $date_b["date"]));
     });
     foreach ($history as $key => $value) {
         if (!array_key_exists('date', $value)) {
             $has_date   = false;
             break;
         }
-        $sort_by_date[$value['date']][] = $value;
+        // PHP 8.5: using null as an array offset is deprecated, so force a string key.
+        $sort_by_date[(string) $value['date']][] = $value;
     }
     if (!$has_date) {
         return apply_filters('wpcargo_history_order', array_reverse($history));
@@ -771,7 +884,7 @@ function wpcargo_history_order($history)
         if (is_array($value)) {
             if (array_key_exists('time', $value[0])) {
                 usort($value, function ($time_a, $time_b) {
-                    return strcmp($time_a["time"], $time_b["time"]);
+                    return strcmp((string) ($time_a["time"] ?? ''), (string) ($time_b["time"] ?? ''));
                 });
                 $value = array_reverse($value);
             }
@@ -787,12 +900,21 @@ function wpcargo_generate_barcodecode($string)
     if (empty($string)) {
         return false;
     }
-    require_once WPCARGO_PLUGIN_PATH . 'lib/barcode-generator/vendor/autoload.php';
-    $generator     = new Picqer\Barcode\BarcodeGeneratorPNG();
-    $width         = apply_filters('wpcargo_barcode_url_width', 1);
-    $height     = apply_filters('wpcargo_barcode_url_height', 60);
-    $base64        = 'data:image/png;base64,' . base64_encode($generator->getBarcode($string, $generator::TYPE_CODE_128, $width, $height));
-    return apply_filters('wpcargo_generate_barcodecode', $base64, $string);
+    $cache_key = 'bc_' . md5((string) $string);
+    $cached    = wp_cache_get($cache_key, 'wpcargo');
+    if (false === $cached) {
+        wpcargo_load_code_libraries();
+        try {
+            $generator = new Picqer\Barcode\BarcodeGeneratorPNG();
+            $width     = (int) apply_filters('wpcargo_barcode_url_width', 1);
+            $height    = (int) apply_filters('wpcargo_barcode_url_height', 60);
+            $cached    = 'data:image/png;base64,' . base64_encode($generator->getBarcode((string) $string, $generator::TYPE_CODE_128, max(1, $width), max(1, $height)));
+        } catch (\Throwable $e) {
+            $cached = '';
+        }
+        wp_cache_set($cache_key, $cached, 'wpcargo', HOUR_IN_SECONDS);
+    }
+    return apply_filters('wpcargo_generate_barcodecode', $cached, $string);
 }
 
 function wpcargo_generate_qrcode($string)
@@ -800,25 +922,18 @@ function wpcargo_generate_qrcode($string)
     if (empty($string)) {
         return false;
     }
-
-
-    // Set up directory and filename
-    $tempDir    = WPCARGO_PLUGIN_PATH . 'lib/phpqrcode/';
-    $filename   = 'wpcargoqrcode.png';
-    $path       = $tempDir . $filename;
-    // Create QRCode PNG fileformat
-
-
-
-
-
-    $base64 = (new QRCode)->render($string);
-
-
-
-
-
-    return apply_filters('wpcargo_generate_qrcode', $base64, $string);
+    $cache_key = 'qr_' . md5((string) $string);
+    $cached    = wp_cache_get($cache_key, 'wpcargo');
+    if (false === $cached) {
+        wpcargo_load_code_libraries();
+        try {
+            $cached = (new QRCode())->render((string) $string);
+        } catch (\Throwable $e) {
+            $cached = '';
+        }
+        wp_cache_set($cache_key, $cached, 'wpcargo', HOUR_IN_SECONDS);
+    }
+    return apply_filters('wpcargo_generate_qrcode', $cached, $string);
 }
 
 
@@ -913,47 +1028,29 @@ function wpcargo_display_single_result_for_multiple_tracking($shipment_ids)
     ob_end_flush();
 }
 
-function get_page_id_by_title($page_title, $output = OBJECT, $post_type = 'page')
-{
-    global $wpdb;
-
-    $page = null;
-
-    if (is_array($post_type)) {
-        $post_type           = esc_sql($post_type);
-        $post_type_in_string = "'" . implode("','", $post_type) . "'";
+if (! function_exists('get_page_id_by_title')) {
+    function get_page_id_by_title($page_title, $output = OBJECT, $post_type = 'page')
+    {
+        global $wpdb;
+        $post_types   = array_values(array_filter(array_map('sanitize_key', (array) $post_type)));
+        if (empty($post_types)) {
+            return null;
+        }
+        $placeholders = implode(',', array_fill(0, count($post_types), '%s'));
         $page = $wpdb->get_var($wpdb->prepare(
-            "SELECT ID
-			FROM $wpdb->posts
-			WHERE post_title = %s
-			AND post_type IN ($post_type_in_string)",
-            $page_title
+            "SELECT ID FROM {$wpdb->posts} WHERE post_title = %s AND post_type IN ($placeholders) LIMIT 1",
+            array_merge(array($page_title), $post_types)
         ));
-    } else {
-        $page = $wpdb->get_var($wpdb->prepare(
-            "SELECT ID
-			FROM $wpdb->posts
-			WHERE post_title = %s
-			AND post_type = %s",
-            $page_title,
-            $post_type
-        ));
+        return $page ? get_post($page, $output) : null;
     }
-
-    if ($page) {
-        return get_post($page, $output);
-    }
-
-    return NULL;
 }
 
 function wpcargo_file_contents_exist($url, $response_code = 200)
 {
-    $headers = get_headers($url);
-
-    if (substr($headers[0], 9, 3) == $response_code) {
-        return TRUE;
-    } else {
-        return FALSE;
+    // Uses the WordPress HTTP API (with its SSRF protections) instead of get_headers().
+    $response = wp_safe_remote_head(esc_url_raw($url), array('timeout' => 5, 'redirection' => 2));
+    if (is_wp_error($response)) {
+        return false;
     }
+    return (int) wp_remote_retrieve_response_code($response) === (int) $response_code;
 }

@@ -30,7 +30,7 @@
 				<?php				
 					if ( $shipment_query->have_posts() ) :					
 						while ( $shipment_query->have_posts() ) : $shipment_query->the_post();
-							$shipperID =  (int)esc_html( wpcargo_get_postmeta( get_the_ID(), 'registered_shipper'  ) );						
+							$shipperID =  (int) get_post_meta( get_the_ID(), 'registered_shipper', true );						
 							?>					  
 							<tr>                        
 								<td><?php echo esc_html( get_the_title() ); ?></td>		                        
@@ -54,6 +54,6 @@
 				?>            
 			</tbody>        
 		</table>        
-		<?php echo wp_kses(wpcargo_pagination( array( 'custom_query' => $shipment_query ) ), 'post'); ?>    
+		<?php wpcargo_pagination( array( 'custom_query' => $shipment_query ) ); ?>
 	</div><!-- list-container -->
 </div><!-- wpcargo-account -->

@@ -8,10 +8,11 @@ class WPCargo_Admin_Scripts{
 	}
 	
 	function admin_scripts() {
-		global $pagenow, $wpcargo, $post_type;
-		$screen 			= get_current_screen();
+		global $wpcargo, $post_type;
+		$page               = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$get_post_type      = isset( $_GET['post_type'] ) ? sanitize_key( wp_unslash( $_GET['post_type'] ) ) : '';
 		$options 			= get_option( 'wpc_mp_settings' );
-		$vat_percentage 	= !empty($options['wpc_mp_vat_percentage']) ? esc_html($options['wpc_mp_vat_percentage']) : '0';
+		$vat_percentage 	= ( is_array( $options ) && ! empty( $options['wpc_mp_vat_percentage'] ) ) ? preg_replace( '/[^0-9]/', '', (string) $options['wpc_mp_vat_percentage'] ) : '0';
 		$translation_array 	= array(
 			'ajax_url' 				=> admin_url( 'admin-ajax.php' ),
 			'vat_percentage' 		=> '.'.$vat_percentage,
@@ -21,48 +22,44 @@ class WPCargo_Admin_Scripts{
 			'time_format'   		=> $wpcargo->time_format,
 			'datetime_format'   	=> $wpcargo->datetime_format,
 		);
-		// Register Scripts
-		wp_register_script( 'wpcargo-datetimepicker', WPCARGO_PLUGIN_URL . 'admin/assets/js/jquery.datetimepicker.full.min.js', array( 'jquery' ), WPCARGO_VERSION, false );
-		wp_register_script( 'wpcargo-repeater-js', WPCARGO_PLUGIN_URL.'admin/assets/js/jquery.repeater.js', array( 'jquery' ), WPCARGO_VERSION, false );
-		wp_register_script( 'wpcargo-admin-js', WPCARGO_PLUGIN_URL.'admin/assets/js/wpcargo-admin.js', array( 'jquery' ), WPCARGO_VERSION, false );
-		wp_register_script( 'wpcargo-select2-js', WPCARGO_PLUGIN_URL.'admin/assets/js/select2.full.min.js', array( 'jquery' ), WPCARGO_VERSION, false );
+		// Register Scripts (in the footer so they don't block rendering)
+		wp_register_script( 'wpcargo-datetimepicker', WPCARGO_PLUGIN_URL . 'admin/assets/js/jquery.datetimepicker.full.min.js', array( 'jquery' ), WPCARGO_VERSION, true );
+		wp_register_script( 'wpcargo-repeater-js', WPCARGO_PLUGIN_URL.'admin/assets/js/jquery.repeater.js', array( 'jquery' ), WPCARGO_VERSION, true );
+		wp_register_script( 'wpcargo-admin-js', WPCARGO_PLUGIN_URL.'admin/assets/js/wpcargo-admin.js', array( 'jquery', 'wpcargo-datetimepicker' ), WPCARGO_VERSION, true );
+		wp_register_script( 'wpcargo-select2-js', WPCARGO_PLUGIN_URL.'admin/assets/js/select2.full.min.js', array( 'jquery' ), WPCARGO_VERSION, true );
 		// Register Styles
 		wp_register_style('wpcargo-datetimepicker', WPCARGO_PLUGIN_URL . 'admin/assets/css/jquery.datetimepicker.min.css', array(), WPCARGO_VERSION );
 		wp_register_style('wpcargo-select2-css', WPCARGO_PLUGIN_URL . 'admin/assets/css/select2.min.css', array(), WPCARGO_VERSION );
 		wp_register_style('wpcargo-admin-css', WPCARGO_PLUGIN_URL . 'admin/assets/css/admin-style.css', array(), WPCARGO_VERSION );
-		// Enqueue Scripts
-		wp_enqueue_script('jquery');
-		// if( $screen->id == 'toplevel_page_wpcargo-settings' ){
-		if( isset($_GET['page'] ) && $_GET['page'] == 'wpcargo-settings' ) {
+
+		if( 'wpcargo-settings' === $page ) {
 			wp_enqueue_style( 'wp-color-picker' );
-			// Include our custom jQuery file with WordPress Color Picker dependency
 			wp_enqueue_script( 'color-picker-handle', WPCARGO_PLUGIN_URL . 'admin/assets/js/color-picker.js', array( 'wp-color-picker' ), WPCARGO_VERSION, true );
 		}
-		
-		if(isset($_GET['page']) && strpos($_GET['page'], "wpc") !== false){
-		wp_enqueue_style( 'wpcargo-admin-css' );  
+		if( $page && false !== strpos( $page, 'wpc' ) ){
+			wp_enqueue_style( 'wpcargo-admin-css' );
 		}
-		
-		if(  ((isset($_GET['post_type']) && $_GET['post_type'] == 'wpcargo_shipment') || $post_type == "wpcargo_shipment") ||  (isset($_GET['page']) && $_GET['page'] == 'wpcargo-settings') || $post_type == "wpcargo_shipment" ) {
-		// Enqueue Styles
-		wp_enqueue_style( 'wpcargo-datetimepicker' );
-		wp_enqueue_style( 'wpcargo-admin-css' );
-		wp_enqueue_style( 'wpcargo-multiple-package-style-admin', WPCARGO_PLUGIN_URL. 'admin/assets/css/wpc-mp-admin.css', array(), WPCARGO_VERSION );
-		wp_enqueue_style( 'wpcargo-select2-css' );
-		wp_enqueue_script('wpcargo-datetimepicker');
-		wp_enqueue_script( 'wpcargo-select2-js');
-		wp_enqueue_script( 'wpcargo-repeater-js');
-		wp_enqueue_script( 'wpcargo-admin-js');
-		wp_localize_script( 'wpcargo-admin-js', 'wpcargoAJAXHandler', $translation_array );
+		if( 'wpcargo_shipment' === $get_post_type || 'wpcargo_shipment' === $post_type || 'wpcargo-settings' === $page ) {
+			wp_enqueue_style( 'wpcargo-datetimepicker' );
+			wp_enqueue_style( 'wpcargo-admin-css' );
+			wp_enqueue_style( 'wpcargo-multiple-package-style-admin', WPCARGO_PLUGIN_URL. 'admin/assets/css/wpc-mp-admin.css', array(), WPCARGO_VERSION );
+			wp_enqueue_style( 'wpcargo-select2-css' );
+			wp_enqueue_script( 'wpcargo-datetimepicker' );
+			wp_enqueue_script( 'wpcargo-select2-js' );
+			wp_enqueue_script( 'wpcargo-repeater-js' );
+			wp_enqueue_script( 'wpcargo-admin-js' );
+			wp_localize_script( 'wpcargo-admin-js', 'wpcargoAJAXHandler', $translation_array );
 		}
-
-		if( isset($_GET['page'] ) && $_GET['page'] == 'wpc-report-export' ) {
-			wp_enqueue_script( 'wpcargo-multiselect-export', WPCARGO_PLUGIN_URL. 'admin/assets/js/wpc-multiselect-reports.js' , array( 'jquery' ), WPCARGO_VERSION, false );
+		if( 'wpc-report-export' === $page ) {
+			wp_enqueue_script( 'wpcargo-multiselect-export', WPCARGO_PLUGIN_URL. 'admin/assets/js/wpc-multiselect-reports.js' , array( 'jquery' ), WPCARGO_VERSION, true );
 			wp_enqueue_script( 'jquery-ui-autocomplete' );
-			wp_enqueue_script( 'wpc-autocomplete-ajax', WPCARGO_PLUGIN_URL . 'admin/assets/js/wpc-autocomplete-reports.js', array('jquery'), WPCARGO_VERSION, false );
-			wp_localize_script( 'wpc-autocomplete-ajax', 'wpc_ie_ajaxscripthandler', array( 'ajax_url' => admin_url( 'admin-ajax.php' ) ) );
+			wp_enqueue_script( 'wpc-autocomplete-ajax', WPCARGO_PLUGIN_URL . 'admin/assets/js/wpc-autocomplete-reports.js', array( 'jquery', 'jquery-ui-autocomplete' ), WPCARGO_VERSION, true );
+			wp_localize_script( 'wpc-autocomplete-ajax', 'wpc_ie_ajaxscripthandler', array(
+				'ajax_url' => admin_url( 'admin-ajax.php' ),
+				'nonce'    => wp_create_nonce( 'wpc_report_export' ),
+			) );
 		}
-		if(isset( $_GET['page'] ) && ( $_GET['page'] == 'wpcargo-settings' || $_GET['page'] == 'wpc-shmap-settings' ) ){
+		if( in_array( $page, array( 'wpcargo-settings', 'wpc-shmap-settings' ), true ) ){
 			wp_enqueue_media();
 		}
 	}
@@ -70,18 +67,12 @@ class WPCargo_Admin_Scripts{
 new WPCargo_Admin_Scripts;
 
 add_action('admin_head', function(){
-	$options 		= get_option('wpcargo_option_settings');
-	$baseColor 		= '#00A924';
-	if( $options ){
-		if( array_key_exists('wpcargo_base_color', $options) ){
-			$baseColor = ( $options['wpcargo_base_color'] ) ? esc_html($options['wpcargo_base_color']) : $baseColor ;
-		}
-	}
+	$baseColor = wpcargo_base_color();
 	?>
 	<style type="text/css">
 		:root{
 			--main-bg-color: #eee; 
-			--wpcargo: <?php echo esc_html($baseColor); ?>; 
+			--wpcargo: <?php echo esc_html( $baseColor ); ?>; 
 		}
 		.dashboard_wpcargo_license_helper_page td input.button.button-primary[name="activate"],
 		.wpc-cf-setting-admin input#submit.button.button-primary,

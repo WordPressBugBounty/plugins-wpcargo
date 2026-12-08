@@ -1,43 +1,60 @@
-jQuery(document).ready(function($){
-	var AJAXURL = wpcargoAJAXHandler.ajax_url;
-    var pageURL = wpcargoAJAXHandler.pageURL;
-	var wpcargoDateTimeFormat 	= wpcargoAJAXHandler.datetime_format;
-	
-	$('#shipment-list').on('click','.view-shipment', function(e){
+jQuery(function ($) {
+	var settings              = window.wpcargoAJAXHandler || {};
+	var AJAXURL               = settings.ajax_url;
+	var pageURL               = settings.pageURL || window.location.href.split('?')[0];
+	var wpcargoDateTimeFormat = settings.datetime_format;
+
+	function removeLoader() {
+		$('body .wpcargo-loading').remove();
+	}
+
+	$('#shipment-list').on('click', '.view-shipment', function (e) {
 		e.preventDefault();
-		var shipmentID = $(this).data('id');
+		var shipmentID = parseInt($(this).data('id'), 10);
+		if (!shipmentID) {
+			return;
+		}
 		$.ajax({
-            type:"POST",
-            data:{
-                action:'view_shipment_details',    
-                shipmentID:shipmentID,
-                security: wpcargoAJAXHandler.nonce
-            },
-            url : AJAXURL,
-            beforeSend:function(){
-                //** Proccessing
-                $('body').append('<div class="wpcargo-loading">Loading...</div>');
-            },
-            success:function(data){
-            	$('#view-shipment-modal .modal-body').html( data );
-                $('body .wpcargo-loading').remove();                   
-                $('#view-shipment-modal').addClass('wpcargo-show-modal');
-            }
-        });
+			type: 'POST',
+			url: AJAXURL,
+			data: {
+				action: 'view_shipment_details',
+				shipmentID: shipmentID,
+				security: settings.nonce
+			},
+			beforeSend: function () {
+				$('<div class="wpcargo-loading"></div>').text(settings.loadingText || 'Loading...').appendTo('body');
+			},
+			success: function (data) {
+				$('#view-shipment-modal .modal-body').html(data);
+				$('#view-shipment-modal').addClass('wpcargo-show-modal');
+			},
+			error: function () {
+				$('#view-shipment-modal .modal-body').empty().append(
+					$('<p class="wpcargo-error"></p>').text(settings.errorMessage || 'Error')
+				);
+				$('#view-shipment-modal').addClass('wpcargo-show-modal');
+			},
+			complete: removeLoader
+		});
 	});
-	
-	$('#view-shipment-modal').on('click','.close', function(e){
+
+	$('#view-shipment-modal').on('click', '.close', function (e) {
 		e.preventDefault();
 		$('#view-shipment-modal').removeClass('wpcargo-show-modal');
 	});
-    $('#wpcargo-sort-shipment').on('change', '#sort', function( e ) {
-        e.preventDefault();
-        var sort = $(this).val();
-        window.location = pageURL+ '?sort=' + sort;
-    });
-	
-	/* TEMPORARY FOR FM AND CF */
-	$(".wpccf-datetimepicker").datetimepicker({
-		format:wpcargoDateTimeFormat
+
+	$('#wpcargo-sort-shipment').on('change', '#sort', function (e) {
+		e.preventDefault();
+		var url = new URL(pageURL, window.location.origin);
+		url.searchParams.set('sort', $(this).val());
+		window.location = url.toString();
 	});
+
+	/* TEMPORARY FOR FM AND CF */
+	if ($.fn.datetimepicker && $('.wpccf-datetimepicker').length) {
+		$('.wpccf-datetimepicker').datetimepicker({
+			format: wpcargoDateTimeFormat
+		});
+	}
 });

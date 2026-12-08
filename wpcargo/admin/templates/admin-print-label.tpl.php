@@ -1,7 +1,7 @@
 <?php if(!defined('ABSPATH')) { exit; } ?>
 <?php
     $barcode_height     = !empty(wpcargo_print_barcode_sizes()['waybill']['height'])? wpcargo_print_barcode_sizes()['waybill']['height'] : 80;
-    $barcode_width      = !empty(wpcargo_print_barcode_sizes()['waybill']['height'])? wpcargo_print_barcode_sizes()['waybill']['width'] : 250;
+    $barcode_width      = !empty(wpcargo_print_barcode_sizes()['waybill']['width'])? wpcargo_print_barcode_sizes()['waybill']['width'] : 250;
     $copies = [
         'account-copy' => esc_html__('Accounts Copy', 'wpcargo' ),
         'consignee-copy' => esc_html__('Consignee Copy', 'wpcargo' ),
@@ -21,7 +21,7 @@
                     <?php echo wp_kses( $shipmentDetails['logo'], 'post' ); ?>
                 </td>
                 <td rowspan="3" class="align-center">
-                    <img id="admin-waybill-barcode" class="waybill-barcode" style="float: none !important; margin: 0 !important; width: <?php echo absint( $barcode_width ).'px'; ?>!important; height: <?php echo absint( $barcode_height ).'px'; ?>!important; " src="<?php echo esc_html( $shipmentDetails['barcode'] ); ?>" alt="<?php echo esc_html( get_the_title( $shipmentDetails['shipmentID'] ) ); ?>" />
+                    <img id="admin-waybill-barcode" class="waybill-barcode" style="float: none !important; margin: 0 !important; width: <?php echo absint( $barcode_width ).'px'; ?>!important; height: <?php echo absint( $barcode_height ).'px'; ?>!important; " src="<?php echo esc_attr( $shipmentDetails['barcode'] ); ?>" alt="<?php echo esc_attr( get_the_title( $shipmentDetails['shipmentID'] ) ); ?>" />
                     <p style="margin:0;padding:0;font-weight: bold;"><?php echo esc_html( get_the_title( $shipmentDetails['shipmentID'] ) ); ?></p>
                     <?php do_action('wpc_label_header_barcode_information', $shipmentDetails['shipmentID'] ); ?>
                     <span class="copy-label"><?php echo esc_html( $label ); ?></span>

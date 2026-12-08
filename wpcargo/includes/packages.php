@@ -108,9 +108,9 @@ function wpcargo_multiple_package_details_tbl_responsive(){
             <?php foreach ( wpcargo_package_fields() as $key => $value ): ?>
 				<?php if( in_array( $key, wpcargo_package_dim_meta() ) && !wpcargo_package_settings()->dim_unit_enable ){ continue; } ?>
 				/* Shipping rate pacakge */
-				#wpcsr-rate-packages table.wpcargo-table td:nth-of-type(<?php echo esc_html( $counter ); ?>):before { content: "<?php echo esc_html( $value['label'] ); ?>"; }
+				#wpcsr-rate-packages table.wpcargo-table td:nth-of-type(<?php echo (int) $counter; ?>):before { content: "<?php echo esc_html( wpcargo_css_string( $value['label'] ) ); ?>"; }
 				/* Normal package */
-                #wpc-multiple-package table.wpcargo-table td:nth-of-type(<?php echo esc_html( $counter ); ?>):before { content: "<?php echo esc_html( $value['label'] ); ?>"; }
+                #wpc-multiple-package table.wpcargo-table td:nth-of-type(<?php echo (int) $counter; ?>):before { content: "<?php echo esc_html( wpcargo_css_string( $value['label'] ) ); ?>"; }
             <?php $counter++; endforeach; ?>
         }
     </style>
@@ -133,9 +133,9 @@ function wpcargo_after_package_details_callback( $shipment ){
 	$fm_class 				= $dim_enable ? 'wpcargo-col-md-4' : 'wpcargo-col-md-12';
 	$ad_class 				= $dim_enable ? 'one-third' : '';
     $class 					= is_admin() ? $ad_class : $fm_class ;
-    $style 					= is_admin() ? 'style="display:block;overflow:hidden;margin-bottom:36px;"' : '' ;
+    $style 					= is_admin() ? 'display:block;overflow:hidden;margin-bottom:36px;' : '' ;
 	?>
-	<div id="package-weight-info" class="wpcargo-container" <?php echo esc_html( $style ); ?>>
+	<div id="package-weight-info" class="wpcargo-container"<?php echo $style ? ' style="' . esc_attr( $style ) . '"' : ''; ?>>
 		<div class="wpcargo-row">
 			<?php if( $dim_enable ): ?>
 				<section class="<?php echo esc_html( $class ); ?> first" style="text-align: center; font-weight: bold;">
@@ -165,21 +165,22 @@ function wpcargo_after_package_details_script_callback( $shipment ){
 	$dimesion_unit 	= trim( strtolower( wpcargo_package_settings()->dim_unit ) );
 	$cubic_divisor 	= wpcargo_volume_divisor();
 	$cubic_operator = $dimesion_unit != 'yd' ? '/' : '*' ;	
+	$json_flags     = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
 	?>
 	<script>
-		var mainContainer   = 'table tbody[data-repeater-list="<?php echo esc_html(WPCARGO_PACKAGE_POSTMETA); ?>"]';
-		var divisor         = <?php echo esc_html( $divisor ); ?>;
-		var dimMeta         = <?php echo json_encode( $dim_meta ); ?>;
-		var qtyMeta         = "<?php echo esc_html( $qty_meta ); ?>";
-		var weightMeta      = "<?php echo esc_html( $weight_meta ); ?>";  
-		var cubic_divisor 	= <?php echo esc_html( $cubic_divisor ); ?>;  
-		var cubic_operator 	= "<?php echo esc_html( $cubic_operator ); ?>";  
+		var mainContainer   = 'table tbody[data-repeater-list="' + <?php echo wp_json_encode( (string) WPCARGO_PACKAGE_POSTMETA, $json_flags ); ?> + '"]';
+		var divisor         = <?php echo (float) $divisor ? (float) $divisor : 1; ?>;
+		var dimMeta         = <?php echo wp_json_encode( array_values( (array) $dim_meta ), $json_flags ); ?>;
+		var qtyMeta         = <?php echo wp_json_encode( (string) $qty_meta, $json_flags ); ?>;
+		var weightMeta      = <?php echo wp_json_encode( (string) $weight_meta, $json_flags ); ?>;
+		var cubic_divisor 	= <?php echo (float) $cubic_divisor ? (float) $cubic_divisor : 1; ?>;
+		var cubic_operator 	= <?php echo wp_json_encode( $cubic_operator ); ?>;
 		jQuery(document).ready(function($){
 			<?php do_action( 'wpcargo_package_details_script' ); ?>
 			function getDecimal( value = 0 ){
 				value = parseFloat( value );
 				if( value >= 1 ){
-					return <?php echo esc_html($decimal); ?>;
+					return <?php echo (int) $decimal; ?>;
 				}
 				var str 	= "0.";
 				var dPlace = 1;
@@ -246,23 +247,34 @@ function wpcargo_after_package_details_script_callback( $shipment ){
 				$('#package-weight-info #package_volumetric').text( totalVolumetric.toFixed( getDecimal(totalVolumetric) ) );
 				$('#package-weight-info #package_actual_weight').text( totalWeight.toFixed( getDecimal(totalWeight) ) );
 			}
-			if( mainContainer.length > 0 ){
+			if( $( mainContainer ).length > 0 ){
 				$( mainContainer ).on( 'change keyup', 'input', function(){
 					calculatePackage();
 				});
-				$('body').on('DOMSubtreeModified', mainContainer, function(){
-					setTimeout(() => {
-						calculatePackage();
-					}, 1000 );
-				});
+				// DOMSubtreeModified is removed from modern browsers; watch added/removed rows instead.
+				if ( 'MutationObserver' in window ) {
+					var wpcargoRecalcTimer;
+					$( mainContainer ).each(function(){
+						new MutationObserver(function(){
+							clearTimeout( wpcargoRecalcTimer );
+							wpcargoRecalcTimer = setTimeout( calculatePackage, 300 );
+						}).observe( this, { childList: true } );
+					});
+				}
 			}
 		});
 	</script>
     <?php
 }
-function wpcargo_package_settings(){
+function wpcargo_package_settings( $refresh = false ){
+	// This is called dozens of times per page (often inside loops); compute it once per request
+	// after init so every add-on filter is already attached.
+	static $cached = null;
+	if ( ! $refresh && null !== $cached ) {
+		return $cached;
+	}
 	$options                        = get_option( 'wpc_mp_settings' );
-	$options 						= $options ? $options : array();
+	$options 						= is_array( $options ) ? $options : array();
 	// Dimension compatibility     
 	$dimension_divisor 				= array_key_exists( 'wpcargo_dim_divisor', $options ) ? $options['wpcargo_dim_divisor'] : false ;
 
@@ -276,7 +288,7 @@ function wpcargo_package_settings(){
 	$woointeg_dim_divisor 			= $dimension_divisor ? $dimension_divisor : $woointeg_dim_divisor;
 
     $wpc_mp_dimension_unit          = array_key_exists( 'wpc_mp_dimension_unit', $options ) ? $options['wpc_mp_dimension_unit'] : 'cm';
-    $wpc_mp_peice_type              = array_key_exists( 'wpc_mp_piece_type', $options ) ? array_filter( array_map('trim', explode(",", $options['wpc_mp_piece_type']) ) ) : array();
+    $wpc_mp_peice_type              = array_key_exists( 'wpc_mp_piece_type', $options ) ? array_filter( array_map('trim', explode(",", (string) $options['wpc_mp_piece_type']) ) ) : array();
     $wpc_mp_weight_unit             = array_key_exists( 'wpc_mp_weight_unit', $options ) ? $options['wpc_mp_weight_unit'] : 'lbs';
     $wpc_mp_enable_dimension_unit   = array_key_exists( 'wpc_mp_enable_dimension_unit', $options ) ? $options['wpc_mp_enable_dimension_unit'] : false;
     $wpc_mp_enable_admin  			= array_key_exists( 'wpc_mp_enable_admin', $options ) ? $options['wpc_mp_enable_admin'] : false;
@@ -290,8 +302,13 @@ function wpcargo_package_settings(){
     $package_settings->frontend_enable   = apply_filters( 'wpcargo_package_frontend_enable', $wpc_mp_enable_frontend );
     $package_settings->divisor           = $woointeg_dim_divisor;
     $package_settings->volume_unit       = $wpc_mp_dimension_unit == 'cm' ? apply_filters( 'wpcargo_package_cm_volume_unit', 'kg.' ) : apply_filters( 'wpcargo_package_inc_volume_unit', 'lbs.' );
-    return apply_filters( 'wpcargo_package_settings', $package_settings);
+    $package_settings = apply_filters( 'wpcargo_package_settings', $package_settings);
+    if ( did_action( 'init' ) ) {
+        $cached = $package_settings;
+    }
+    return $package_settings;
 }
+add_action( 'update_option_wpc_mp_settings', function(){ wpcargo_package_settings( true ); } );
 function wpcargo_package_dim_meta( ){
 	$dim_meta = array( 'wpc-pm-length', 'wpc-pm-width', 'wpc-pm-height' );
 	return apply_filters( 'wpcargo_package_dim_meta', $dim_meta );
@@ -352,7 +369,8 @@ function wpcargo_package_fields(){
     return apply_filters( 'wpcargo_package_fields', $package_fields );
 }
 function wpcargo_get_package_data( $shipment_id, $meta_key = WPCARGO_PACKAGE_POSTMETA  ){
-    $packages = get_post_meta( (int)$shipment_id, $meta_key, true) ? maybe_unserialize( get_post_meta( (int)$shipment_id, $meta_key, true) ) : array();
+    $packages = maybe_unserialize( get_post_meta( (int)$shipment_id, $meta_key, true) );
+    $packages = is_array( $packages ) ? array_filter( $packages, 'is_array' ) : array();
     return apply_filters( 'wpcargo_get_package_data', $packages, $shipment_id, $meta_key );
 }
 function wpcargo_volume_unit_label(){
@@ -414,10 +432,14 @@ function wpcargo_package_actual_weight( $shipment_id ){
 }
 // Package Calculator
 function wpcargo_calculate_volumetric( $packages, $shipment_id = false ){
-	$divisor    = apply_filters( 'wpcargo_volumetric_divisor', wpcargo_package_settings()->divisor, $shipment_id );
+	$divisor    = floatval( apply_filters( 'wpcargo_volumetric_divisor', wpcargo_package_settings()->divisor, $shipment_id ) );
+	$divisor    = $divisor ? $divisor : 1; // avoid DivisionByZeroError
 	$volumetric = 0;
 	if( !empty( $packages ) ){	
 		foreach ($packages as $key => $value) {
+			if ( ! is_array( $value ) ) {
+				continue;
+			}
 			$multiplier = 1;
 			$qty = array_key_exists( wpcargo_package_qty_meta(), $value ) ? $value[wpcargo_package_qty_meta()] : 1 ;
 			foreach ( wpcargo_package_dim_meta() as $dim_meta ) {
@@ -433,10 +455,14 @@ function wpcargo_calculate_volumetric( $packages, $shipment_id = false ){
 }
 function wpcargo_calculate_volume( $packages, $shipment_id = false ){
 	$unit    	= wpcargo_package_settings()->dim_unit;
-	$divisor 	= wpcargo_volume_divisor( $shipment_id );
+	$divisor 	= floatval( wpcargo_volume_divisor( $shipment_id ) );
+	$divisor 	= $divisor ? $divisor : 1; // avoid DivisionByZeroError
 	$volume 	= 0;
 	if( !empty( $packages ) ){	
 		foreach ($packages as $key => $value) {
+			if ( ! is_array( $value ) ) {
+				continue;
+			}
 			$multiplier = 1;
 			$qty = array_key_exists( wpcargo_package_qty_meta(), $value ) ? $value[wpcargo_package_qty_meta()] : 1 ;
 			foreach ( wpcargo_package_dim_meta() as $dim_meta ) {
@@ -458,6 +484,9 @@ function wpcargo_calculate_weight( $packages, $shipment_id = false ){
 	$weight 	= 0;
 	if( !empty( $packages ) ){	
 		foreach ($packages as $key => $value) {
+			if ( ! is_array( $value ) ) {
+				continue;
+			}
 			$qty 			= array_key_exists( wpcargo_package_qty_meta(), $value ) ? $value[wpcargo_package_qty_meta()] : 0 ;
 			$weight_meta 	= array_key_exists( wpcargo_package_weight_meta(), $value ) ? $value[wpcargo_package_weight_meta()] : 0 ;			
 			$weight_meta 	= apply_filters( 'wpcargo_calculate_weight_meta', $weight_meta );
@@ -475,6 +504,7 @@ function multiple_package_status(){
 }
 // Checked dynamic decimal places
 function wpcargo_dynamic_decimal( $value ){
+	$value = (float) $value;
 	if(!$value){
 		return 2;
 	}
@@ -493,14 +523,17 @@ function wpcargo_dynamic_decimal( $value ){
 }
 // Save Shipment Package
 function wpcargo_save_package_callback( $shipment_id, $data ){
-	if( !isset( $data[WPCARGO_PACKAGE_POSTMETA] ) ){
+	if( !is_array( $data ) || !isset( $data[WPCARGO_PACKAGE_POSTMETA] ) ){
 		return false;
 	}
 	$packages 	= array();
-	if( is_array( $_POST[WPCARGO_PACKAGE_POSTMETA] ) ){
-		$packages = array_map( function( $value ){
-			return array_map( 'sanitize_text_field', $value );
-		}, $_POST[WPCARGO_PACKAGE_POSTMETA]  );
+	if( is_array( $data[WPCARGO_PACKAGE_POSTMETA] ) ){
+		// Note: data stays slashed here on purpose – update_post_meta() unslashes it.
+		foreach ( $data[WPCARGO_PACKAGE_POSTMETA] as $value ) {
+			if ( is_array( $value ) ) {
+				$packages[] = map_deep( $value, 'sanitize_text_field' );
+			}
+		}
 	}
 	update_post_meta( $shipment_id, WPCARGO_PACKAGE_POSTMETA, $packages );
 }

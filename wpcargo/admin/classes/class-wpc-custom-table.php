@@ -38,8 +38,9 @@ function manage_default_wpcargo_columns( $column, $post_id ) {
 			}
 			break;
 		case 'wpcargo_category' :
-			$post_term = wp_get_post_terms( $post_id, 'wpcargo_shipment_cat', array( 'fields' => 'names' ) );
-			echo esc_html( implode(',', $post_term ) );
+			// get_the_terms() uses the term cache primed by the list table (no extra query per row).
+			$post_terms = get_the_terms( $post_id, 'wpcargo_shipment_cat' );
+			echo ( $post_terms && ! is_wp_error( $post_terms ) ) ? esc_html( implode( ',', wp_list_pluck( $post_terms, 'name' ) ) ) : '';
 			break;
 		case 'registered_shipper' :
 			$registered_shipper = (int)get_post_meta( $post_id, 'registered_shipper', true);
@@ -73,17 +74,17 @@ function manage_default_wpcargo_columns( $column, $post_id ) {
 						esc_html( sanitize_term_field( 'name', $term->name, $term->term_id, 'wpcargo_shipment', 'display' ) )
 					);
 				}
-				echo esc_html( join( ', ', $out ) );
+				echo wp_kses( join( ', ', $out ), array( 'a' => array( 'href' => array() ) ) );
 			}
 			else {
 				esc_html_e( 'No Category', 'wpcargo' );
 			}
 			break;
 		case 'wpcargo_actions' :
-			do_action( 'wpcargo_before_admin_action_column', get_the_ID() );
-			echo '<a href="edit.php?post_type=wpcargo_shipment&page=wpcargo-print-layout&id='.esc_html( get_the_ID() ).'" class="button button-secondary" style="margin-bottom: 8px;"><span class="dashicons dashicons-media-document" style="vertical-align: sub;"></span> '.esc_html__('Invoice', 'wpcargo') .'</a><br/>';
-			echo '<a href="edit.php?post_type=wpcargo_shipment&page=wpcargo-print-label&id='.esc_html( get_the_ID() ).'" class="button button-secondary"><span class="dashicons dashicons-tag" style="vertical-align: sub;"></span> '.esc_html__('Waybill', 'wpcargo') .'</a>';
-			do_action( 'wpcargo_after_admin_action_column', get_the_ID() );
+			do_action( 'wpcargo_before_admin_action_column', $post_id );
+			echo '<a href="'.esc_url( admin_url( 'edit.php?post_type=wpcargo_shipment&page=wpcargo-print-layout&id='.(int) $post_id ) ).'" class="button button-secondary" style="margin-bottom: 8px;"><span class="dashicons dashicons-media-document" style="vertical-align: sub;"></span> '.esc_html__('Invoice', 'wpcargo') .'</a><br/>';
+			echo '<a href="'.esc_url( admin_url( 'edit.php?post_type=wpcargo_shipment&page=wpcargo-print-label&id='.(int) $post_id ) ).'" class="button button-secondary"><span class="dashicons dashicons-tag" style="vertical-align: sub;"></span> '.esc_html__('Waybill', 'wpcargo') .'</a>';
+			do_action( 'wpcargo_after_admin_action_column', $post_id );
 		break;
 		default :
 			break;
@@ -100,17 +101,24 @@ function set_custom_wpcargo_sortable_columns( $columns ) {
 }
 add_action( 'pre_get_posts', 'wpcargo_custom_orderby' );
 function wpcargo_custom_orderby( $query ) {
-	if ( ! is_admin() )
+	global $pagenow;
+	if ( ! is_admin() || 'edit.php' !== $pagenow || ! $query->is_main_query() )
 	return;
-	if(isset($_GET['post_type']) && $_GET['post_type'] == 'wpcargo_shipment') {
+	if( 'wpcargo_shipment' === $query->get( 'post_type' ) ) {
 		$orderby = $query->get( 'orderby');
-		if(!isset($_GET['orderby'])){
-			$query->set( 'orderby', 'wpcargo_date' );
-			$query->set( 'order', 'DESC' );
+		if( ! isset( $_GET['orderby'] ) || 'wpcargo_date' === $orderby ){
+			$query->set( 'orderby', 'date' );
+			if ( ! isset( $_GET['order'] ) ) {
+				$query->set( 'order', 'DESC' );
+			}
 		}
 		if ( 'agent_fields' == $orderby ) {
 			$query->set( 'meta_key', 'agent_fields' );
 			$query->set( 'orderby', 'meta_value' );
+		}
+		if ( 'registered_shipper' == $orderby ) {
+			$query->set( 'meta_key', 'registered_shipper' );
+			$query->set( 'orderby', 'meta_value_num' );
 		}
 		if ( wpcargo_shipper_meta_filter() == $orderby ) {
 			$query->set( 'meta_key', wpcargo_shipper_meta_filter() );
@@ -129,16 +137,15 @@ add_action( 'quick_edit_custom_box', 'wpcargo_bulk_update_status', 10, 2 );
 add_action( 'bulk_edit_custom_box', 'wpcargo_bulk_update_status', 10, 2 );
 function wpcargo_bulk_update_status( $column_name,  $screen_post_type ){
 	global $wpcargo;
-	$shmap_active 	= get_option('shmap_active');
- 	if( $screen_post_type == 'wpcargo_shipment'  ){
+ 	if( $screen_post_type == 'wpcargo_shipment' && $column_name == 'wpcargo_status' ){
 	    wp_nonce_field( 'wpcargo_bulk_update_action', 'wpcargo_bulk_update_nonce' );
-	    if( $column_name == 'wpcargo_status' ){
+	    $agents = $wpcargo->agents();
 	 		?>
 		 	<fieldset id="shipment-bulk-update" class="inline-edit-col-left" style="border: 1px solid #ddd; margin-top: 6px; padding:8px;">
 		 		<div class="inline-edit-col wpc-status-section">
 					<div class="inline-edit-group wp-clearfix">
 						<legend class="inline-edit-legend"><?php esc_html_e( 'Update Shipment Status', 'wpcargo' ) ?></legend>
-						<p><input style="width:100%;" class="bulkdate" type="date" name="status_date" placeholder="<?php echo esc_html($wpcargo->date_format); ?>" autocomplete="off" /></p>
+						<p><input style="width:100%;" class="bulkdate" type="date" name="status_date" placeholder="<?php echo esc_attr($wpcargo->date_format); ?>" autocomplete="off" /></p>
 						<p><input style="width:100%;" class="bulktime" type="time" name="status_time" autocomplete="off" /></p>
 						<p><input style="width:100%;" class="status_location" type="text" name="status_location" placeholder="<?php esc_html_e( 'Current City', 'wpcargo' ); ?>"  autocomplete="off" /></p>
 						<?php if( !empty( $wpcargo->status ) ): ?>
@@ -146,7 +153,7 @@ function wpcargo_bulk_update_status( $column_name,  $screen_post_type ){
 					            <option value=""><?php esc_html_e( '--Select Status--', 'wpcargo' ) ?></option>
 					            <?php
 					                foreach( $wpcargo->status as $value ){
-					                    ?><option value="<?php echo esc_html($value); ?>"><?php echo esc_html($value); ?></option><?php
+					                    ?><option value="<?php echo esc_attr($value); ?>"><?php echo esc_html($value); ?></option><?php
 					                }
 					            ?>
 					        </select>
@@ -165,9 +172,9 @@ function wpcargo_bulk_update_status( $column_name,  $screen_post_type ){
 							<select name="wpcargo_agent">
 								<option value=""><?php esc_html_e( '— No Change —', 'wpcargo' ); ?></option>
 								<?php
-								if( !empty( $wpcargo->agents ) ){
-							 		foreach ( $wpcargo->agents as $agentid => $agent_name ) {
-							 			?><option value="<?php echo (int)esc_html($agentid); ?>"><?php echo esc_html($agent_name); ?></option><?php
+								if( !empty( $agents ) ){
+							 		foreach ( $agents as $agentid => $agent_name ) {
+							 			?><option value="<?php echo (int) $agentid; ?>"><?php echo esc_html($agent_name); ?></option><?php
 							 		}
 							 	}
 								?>
@@ -177,66 +184,57 @@ function wpcargo_bulk_update_status( $column_name,  $screen_post_type ){
 				</div>
 			</fieldset>
 		 	<?php
-		}
  	}
 }
 /*
 ** Bulk and Quick Save function
 */
-add_action( 'save_post', 'wpcargo_shipment_bulk_save' );
+add_action( 'save_post_wpcargo_shipment', 'wpcargo_shipment_bulk_save' );
 function wpcargo_shipment_bulk_save( $post_id ) {
-	global $wpcargo;
-    if ( !current_user_can( 'edit_post', $post_id ) ) {
-        return;
-    }
-    if( !isset( $_REQUEST["wpcargo_bulk_update_nonce"] ) ){
-    	return;
-    }
-    if ( !wp_verify_nonce( $_REQUEST["wpcargo_bulk_update_nonce"], 'wpcargo_bulk_update_action' ) ){
-        return;
-    }
-    $current_user = wp_get_current_user();
-	if ( isset( $_REQUEST['wpcargo_status'] ) && $_REQUEST['wpcargo_status'] != '' ) {
-	    $wpcargo_status 	= trim( sanitize_text_field( $_REQUEST['wpcargo_status'] ) );
-		$status_location 	= trim( sanitize_text_field( $_REQUEST['status_location'] ) );
-		$status_time 		= trim( sanitize_text_field( $_REQUEST['status_time'] ) );
-		$status_remarks 	= trim( sanitize_text_field( $_REQUEST['status_remarks'] ) );
-		$status_date 		= trim( sanitize_text_field( $_REQUEST['status_date'] ) );
-		$apply_to_shipment 	= ( isset($_REQUEST['apply_status']) ) ? true : false ;
+	if ( wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
+		return;
+	}
+	if ( !current_user_can( 'edit_post', $post_id ) ) {
+		return;
+	}
+	if( empty( $_REQUEST["wpcargo_bulk_update_nonce"] ) ){
+		return;
+	}
+	if ( !wp_verify_nonce( sanitize_text_field( wp_unslash( $_REQUEST["wpcargo_bulk_update_nonce"] ) ), 'wpcargo_bulk_update_action' ) ){
+		return;
+	}
+	$field = function( $key ) {
+		return ( isset( $_REQUEST[ $key ] ) && is_scalar( $_REQUEST[ $key ] ) ) ? trim( sanitize_text_field( wp_unslash( $_REQUEST[ $key ] ) ) ) : '';
+	};
+	$current_user = wp_get_current_user();
+	$wpcargo_status = $field( 'wpcargo_status' );
+	if ( '' !== $wpcargo_status ) {
+		$status_location 	= $field( 'status_location' );
+		$status_time 		= $field( 'status_time' );
+		$status_remarks 	= $field( 'status_remarks' );
+		$status_date 		= $field( 'status_date' );
 		$wpcargo_shipments_update = maybe_unserialize( get_post_meta( $post_id, 'wpcargo_shipments_update', true ) );
+		$wpcargo_shipments_update = is_array( $wpcargo_shipments_update ) ? $wpcargo_shipments_update : array();
 		// Get Shipment OLD status before the update
 		$old_status 	= get_post_meta( $post_id, 'wpcargo_status', true );
-		// Make sure that it is set.
 		$new_history = array(
-			'date' => $status_date,
-			'time' => $status_time,
-			'location' => $status_location,
+			'date'         => $status_date,
+			'time'         => $status_time,
+			'location'     => $status_location,
 			'updated-name' => $current_user->display_name,
-			'updated-by' => $current_user->ID,
-			'remarks'	=> $status_remarks,
-			'status'    => $wpcargo_status
+			'updated-by'   => $current_user->ID,
+			'remarks'      => $status_remarks,
+			'status'       => $wpcargo_status
 		);
-		if( $wpcargo_status ){
-			update_post_meta($post_id, 'wpcargo_status', $wpcargo_status );
-		}
+		update_post_meta( $post_id, 'wpcargo_status', wp_slash( $wpcargo_status ) );
 		if( $status_location ){
-			update_post_meta( $post_id, 'location', $status_location );
+			update_post_meta( $post_id, 'location', wp_slash( $status_location ) );
 		}
 		if( $status_remarks ){
-			update_post_meta( $post_id, 'remarks', $status_remarks );
+			update_post_meta( $post_id, 'remarks', wp_slash( $status_remarks ) );
 		}
-		if( !empty( $wpcargo_shipments_update ) ){
-			if( $wpcargo_status ){
-				array_push($wpcargo_shipments_update, $new_history);
-			}
-			update_post_meta($post_id, 'wpcargo_shipments_update', $wpcargo_shipments_update );
-		}else{
-			if( !wp_is_post_revision( $post_id ) ){
-				if( $wpcargo_status ){
-					update_post_meta($post_id, 'wpcargo_shipments_update', array( $new_history ) );
-				}
-			}
-		}
+		$wpcargo_shipments_update[] = $new_history;
+		update_post_meta( $post_id, 'wpcargo_shipments_update', wp_slash( $wpcargo_shipments_update ) );
 		// Dashboard Record and Notification
 		if( $wpcargo_status != $old_status ){
 			if( function_exists('wpcfe_save_report') ){
@@ -247,10 +245,9 @@ function wpcargo_shipment_bulk_save( $post_id ) {
 			do_action( 'wpc_add_sms_shipment_history', $post_id );
 		}
 	}
-	if ( isset( $_REQUEST['wpcargo_agent'] ) && $_REQUEST['wpcargo_agent'] != '' ) {
-	    $wpcargo_agent  = sanitize_text_field( $_REQUEST['wpcargo_agent'] );
-		update_post_meta( $post_id, 'agent_fields', $wpcargo_agent );
+	$wpcargo_agent = $field( 'wpcargo_agent' );
+	if ( '' !== $wpcargo_agent ) {
+		update_post_meta( $post_id, 'agent_fields', absint( $wpcargo_agent ) );
 	}
-	
 	do_action( 'wpcargo_after_bulk_save', $post_id, $_REQUEST );
 }

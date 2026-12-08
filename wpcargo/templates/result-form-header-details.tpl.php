@@ -2,16 +2,17 @@
 <div id="wpcargo-track-header" class="wpcargo-col-md-12 text-center detail-section">
 	<?php do_action( 'wpcargo_before_track_header', $shipment ); ?>
     <div class="comp_logo">
-        <?php $options = get_option('wpcargo_option_settings');  ?>
-        <img src="<?php echo !empty($options['settings_shipment_ship_logo']) ? esc_html( $options['settings_shipment_ship_logo'] ) : ''; ?>" style="margin: 0 auto;">
+        <?php $options = wpcargo_general_settings(); ?>
+        <?php if ( ! empty( $options['settings_shipment_ship_logo'] ) ) : ?>
+        <img src="<?php echo esc_url( $options['settings_shipment_ship_logo'] ); ?>" alt="<?php echo esc_attr( get_bloginfo( 'name' ) ); ?>" style="margin: 0 auto;">
+        <?php endif; ?>
     </div><!-- comp_logo -->
 	<?php
-		$options = get_option('wpcargo_option_settings');
-		$barcode_settings = !empty($options['settings_barcode_checkbox']) ? esc_html( $options['settings_barcode_checkbox'] ) : '';
+		$barcode_settings = !empty($options['settings_barcode_checkbox']) ? $options['settings_barcode_checkbox'] : '';
 		if(!empty($barcode_settings)) {
 			?>
 		    <div class="b_code">
-		        <img src="<?php echo esc_html( $url_barcode ); ?>" alt="<?php echo esc_html( $tracknumber ); ?>" style="margin: 0 auto;" />
+		        <img src="<?php echo esc_attr( $url_barcode ); ?>" alt="<?php echo esc_attr( $tracknumber ); ?>" style="margin: 0 auto;" />
 		    </div><!-- b_code -->
 			<?php
 		}

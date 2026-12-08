@@ -28,21 +28,22 @@ class WPC_Shipment_History_Map{
 		);
 	}
 	function plugin_init(){
-		register_setting( 'wpc_shmap_option_group', 'shmap_api' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_active' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_type' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_zoom' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_result' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_label_color' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_label_size' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_marker' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_country_restrict' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_longitude' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_latitude' );
-		register_setting( 'wpc_shmap_option_group', 'shmap_origin_marker' );
+		$group = 'wpc_shmap_option_group';
+		register_setting( $group, 'shmap_api', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( $group, 'shmap_active', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( $group, 'shmap_type', array( 'sanitize_callback' => 'sanitize_key' ) );
+		register_setting( $group, 'shmap_zoom', array( 'sanitize_callback' => 'absint' ) );
+		register_setting( $group, 'shmap_result', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( $group, 'shmap_label_color', array( 'sanitize_callback' => 'sanitize_hex_color' ) );
+		register_setting( $group, 'shmap_label_size', array( 'sanitize_callback' => 'absint' ) );
+		register_setting( $group, 'shmap_marker', array( 'sanitize_callback' => 'esc_url_raw' ) );
+		register_setting( $group, 'shmap_country_restrict', array( 'sanitize_callback' => 'sanitize_text_field' ) );
+		register_setting( $group, 'shmap_longitude', array( 'sanitize_callback' => 'wpcargo_sanitize_number_setting' ) );
+		register_setting( $group, 'shmap_latitude', array( 'sanitize_callback' => 'wpcargo_sanitize_number_setting' ) );
+		register_setting( $group, 'shmap_origin_marker', array( 'sanitize_callback' => 'sanitize_text_field' ) );
 	}
 	function settings_navigation(){
-		$view = sanitize_text_field($_GET['page']);
+		$view = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
 		?>
 		<a class="nav-tab <?php echo ( $view == 'wpc-shmap-settings') ? 'nav-tab-active' : '' ;  ?>" href="<?php echo esc_url(admin_url().'admin.php?page=wpc-shmap-settings'); ?>" ><?php echo esc_html(wpcargo_map_settings_label()); ?></a>
 		<?php
@@ -73,10 +74,10 @@ class WPC_Shipment_History_Map{
         <?php
 	}
 	function admin_scripts(){
-		$screen 		= get_current_screen();
+		$screen 		= function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 		$shmap_active 	= get_option('shmap_active');
-		if( $screen->post_type == 'wpcargo_shipment' && $screen->base == 'post' && $shmap_active ){
-			wp_enqueue_style( 'wpc-shmap-styles', WPCARGO_PLUGIN_URL.'admin/assets/css/shmap-style.css', array(), WPCARGO_VERSION, true );
+		if( $screen && $screen->post_type == 'wpcargo_shipment' && $screen->base == 'post' && $shmap_active ){
+			wp_enqueue_style( 'wpc-shmap-styles', WPCARGO_PLUGIN_URL.'admin/assets/css/shmap-style.css', array(), WPCARGO_VERSION );
 		}
 	}
 }
